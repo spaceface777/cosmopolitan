@@ -84,7 +84,7 @@ textwindows dontinstrument static uint32_t __rlimit_worker(void *arg) {
           WindowsDurationToTimeSpec(ReadFileTime(k) + ReadFileTime(u));
       if (cputime.tv_sec >= ~__get_pib()->rlimit[RLIMIT_CPU].rlim_max) {
         STRACE("process exceeded cpu hard limit");
-        TerminateThisProcess(SIGKILL);
+        TerminateThisProcess(__nt_exit_code(0, SIGKILL));
       }
       if (i >= next_sigxcpu_signal &&
           cputime.tv_sec >= ~__get_pib()->rlimit[RLIMIT_CPU].rlim_cur) {

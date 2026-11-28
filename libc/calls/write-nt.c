@@ -45,7 +45,7 @@ static inline void RaiseSignal(int sig) {
   if (_weaken(__sig_raise)) {
     _weaken(__sig_raise)(sig, SI_KERNEL);
   } else {
-    TerminateThisProcess(sig);
+    TerminateThisProcess(__nt_exit_code(0, sig));
   }
 }
 

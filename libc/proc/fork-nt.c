@@ -88,7 +88,7 @@ textwindows wontreturn static void AbortFork(const char *func, void *addr) {
   kprintf("fork() %!s(%lx) failed with win32 error %u\n", func, addr,
           GetLastError());
 #endif
-  __imp_TerminateProcess(-1, SIGURG);
+  __imp_TerminateProcess(-1, __nt_exit_code(0, SIGURG));
   __builtin_unreachable();
 }
 
@@ -331,7 +331,7 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   } else {
     if (errno != ENOMEM)
       eagain();  // posix fork() only specifies two errors
-    TerminateProcess(procinfo.hProcess, SIGKILL);
+    TerminateProcess(procinfo.hProcess, __nt_exit_code(0, SIGKILL));
     CloseHandle(procinfo.hProcess);
     dll_make_first(&__proc.free, &proc->elem);
     return -1;

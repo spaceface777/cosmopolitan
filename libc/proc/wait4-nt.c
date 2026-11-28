@@ -43,8 +43,8 @@
 __msabi extern typeof(WaitForMultipleObjects)
     *const __imp_WaitForMultipleObjects;
 
-// turns some win32 wait statuses into unix style ones
-textwindows static int __proc_wstatus(uint32_t dwExitCode) {
+// turns win32 exit code into unix wait status; see __nt_exit_code()
+textwindows int __proc_wstatus(uint32_t dwExitCode) {
   switch (dwExitCode) {
     case kNtStatusControlCExit:
       return SIGINT;
@@ -77,14 +77,21 @@ textwindows static int __proc_wstatus(uint32_t dwExitCode) {
     case kNtStatusAssertionFailure:
       return SIGABRT;
     default:
-      return dwExitCode;
+      if (dwExitCode < 256)
+        return dwExitCode << 8;  // exit status
+      if ((dwExitCode & 0xFFFFFF80u) == 0x2B000080u && (dwExitCode & 127))
+        return dwExitCode & 127;  // signal without an NTSTATUS
+      if (!(dwExitCode & 0xFFFF00FFu))
+        return dwExitCode;  // older cosmo exits with its wait status
+      // any other code is some program's failure: never report zero
+      return (dwExitCode & 255 ?: 255) << 8;
   }
 }
 
 textwindows static int __proc_unstop(struct Proc *pr, int *wstatus,
                                      struct rusage *opt_out_rusage) {
   if (wstatus)
-    *wstatus = __proc_wstatus(pr->dwExitCode);
+    *wstatus = pr->dwExitCode;  // stop status from __proc_checkstop()
   if (opt_out_rusage)
     *opt_out_rusage = (struct rusage){0};
   dll_remove(&__proc.stopped, &pr->stopelem);

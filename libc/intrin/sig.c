@@ -313,7 +313,7 @@ HAIRY static bool __sig_should_use_altstack(unsigned flags,
 
 textwindows wontreturn static void __sig_terminate(int sig) {
   STRACE("terminating on %G", sig);
-  TerminateThisProcess(sig);
+  TerminateThisProcess(__nt_exit_code(0, sig));
 }
 
 textwindows static void __sig_wake(struct PosixThread *pt) {
