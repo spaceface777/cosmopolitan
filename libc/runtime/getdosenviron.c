@@ -37,24 +37,42 @@ __funline char *MemChr(const char *s, unsigned char c, unsigned long n) {
   return 0;
 }
 
+// Names that POSIX programs and this libc look up in upper case, which
+// Windows spells otherwise (Path, SystemRoot, windir, ...). Windows
+// compares names without case, so these are the same variables.
+static const char kUpperNames[][12] = {
+    "COMSPEC",     "HOMEDRIVE",  "HOMEPATH", "PATH", "PATHEXT",
+    "SYSTEMDRIVE", "SYSTEMROOT", "TEMP",     "TMP",  "USERNAME",
+    "USERPROFILE", "WINDIR",
+};
+
+// Upper-cases the name of `var` (up to its '=') if it's in kUpperNames.
+// Other names keep their case: a POSIX program looks up `srctree` or
+// `http_proxy` as its parent set it.
+static abi void FixName(char *var) {
+  for (int i = 0; i < sizeof(kUpperNames) / sizeof(kUpperNames[0]); ++i) {
+    const char *k = kUpperNames[i];
+    int j = 0;
+    while (k[j] && ToUpper(var[j] & 255) == k[j])
+      ++j;
+    if (!k[j] && var[j] == '=') {
+      for (j = 0; k[j]; ++j)
+        var[j] = k[j];
+      return;
+    }
+  }
+}
+
 static abi axdx_t Recode16to8(char *dst, size_t dstsize, const char16_t *src) {
-  bool v;
   axdx_t r;
   uint64_t w;
   wint_t x, y;
-  for (v = false, r.ax = 0, r.dx = 0;;) {
+  for (r.ax = 0, r.dx = 0;;) {
     if (!(x = src[r.dx++]))
       break;
     if (!IsUcs2(x)) {
       y = src[r.dx++];
       x = MergeUtf16(x, y);
-    }
-    if (!v) {
-      if (x == '=') {
-        v = true;
-      } else {
-        x = ToUpper(x);
-      }
     }
     w = tpenc(x);
     do {
@@ -121,6 +139,7 @@ abi int GetDosEnviron(const char16_t *env, char *buf, size_t size, char **envp,
     if (i + 1 < max)
       envp[i++] = buf;
     r = Recode16to8(buf, size, env);
+    FixName(buf);
     if ((p = MemChr(buf, '=', r.ax)) && IsAlpha(p[1]) && p[2] == ':' &&
         (p[3] == '\\' || p[3] == '/')) {
       FixPath(p + 1);

@@ -16,12 +16,17 @@
 │ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR             │
 │ PERFORMANCE OF THIS SOFTWARE.                                                │
 ╚─────────────────────────────────────────────────────────────────────────────*/
+#include "libc/dce.h"
 #include "libc/runtime/runtime.h"
 #include "libc/str/str.h"
 #include "libc/sysv/errfuns.h"
 
+#define ToUpper(c) ((c) >= 'a' && (c) <= 'z' ? (c) - 'a' + 'A' : (c))
+
 /**
  * Removes environment variable.
+ *
+ * On Windows, names match without regard to case, as in getenv().
  *
  * @param name is non-empty environment key which can't contain `'='`
  * @return 0 on success, or -1 w/ errno and environment is unchanged
@@ -41,7 +46,9 @@ int unsetenv(const char *name) {
         matches = !environ[i][j] || environ[i][j] == '=';
         break;
       }
-      if (name[j] != environ[i][j])
+      if (name[j] != environ[i][j] &&
+          (!IsWindows() ||
+           ToUpper(name[j] & 255) != ToUpper(environ[i][j] & 255)))
         break;
     }
     if (!matches)
