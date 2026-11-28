@@ -58,6 +58,7 @@ void __proc_add(struct Proc *);
 void __proc_wipe_and_reset(void);
 intptr_t __proc_worker_handle(void);
 int __proc_harvest(struct Proc *, bool);
+int __proc_wstatus(uint32_t);
 int sys_wait4_nt(int, int *, int, struct rusage *);
 
 COSMOPOLITAN_C_END_
