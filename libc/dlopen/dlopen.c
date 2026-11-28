@@ -1012,15 +1012,18 @@ errno_t __dlopen_clone(int (*func)(void *), char *stk, size_t stksz, void *arg,
 }
 
 static bool foreign_setup(void) {
-  // geth path of helper executable
   char exe[PATH_MAX];
-  if (!foreign_compile(exe)) {
-    return false;
+  const char *helper = IsLinux() ? getenv("COSMO_DLOPEN_HELPER") : 0;
+  if (!helper || !*helper) {
+    if (!foreign_compile(exe)) {
+      return false;
+    }
+    helper = exe;
   }
   // load helper executable into address space
   void *tp = __adj_tls(__get_tls());
   if (!setjmp(__foreign.jb)) {
-    elf_exec(exe, environ);
+    elf_exec(helper, environ);
     return false;  // if elf_exec() returns, it failed
   }
   foreign_tls_enable(tp);
