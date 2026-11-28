@@ -32,13 +32,21 @@
 static textwindows int sys_clock_nanosleep_nt_impl(int clock,
                                                    struct timespec abs,
                                                    sigset_t waitmask) {
+  // the timer waits for the wall clock, which can step forward, and fire
+  // early by a tick: wait again until the requested clock gets there too
   struct timespec now, wall;
-  sys_clock_gettime_nt(0, &wall);
-  if (sys_clock_gettime_nt(clock, &now))
-    return -1;
-  if (timespec_cmp(abs, now) > 0)
-    wall = timespec_add(wall, timespec_sub(abs, now));
-  return _park_norestart(wall, waitmask);
+  do {
+    sys_clock_gettime_nt(0, &wall);
+    if (sys_clock_gettime_nt(clock, &now))
+      return -1;
+    if (timespec_cmp(abs, now) > 0)
+      wall = timespec_add(wall, timespec_sub(abs, now));
+    if (_park_norestart(wall, waitmask))
+      return -1;
+    if (sys_clock_gettime_nt(clock, &now))
+      return -1;
+  } while (timespec_cmp(abs, now) > 0);
+  return 0;
 }
 
 textwindows int sys_clock_nanosleep_nt(int clock, int flags,
