@@ -19,11 +19,13 @@
 #include "libc/errno.h"
 #include "libc/intrin/getauxval.h"
 #include "libc/runtime/runtime.h"
+#include "libc/sysv/consts/auxv.h"
 
 /**
  * Returns auxiliary value.
  *
- * @return auxiliary value or 0 if `key` not found
+ * @return auxiliary value or 0 if `key` not found, except that `AT_PAGESZ`
+ *     is the page size also where the system passes no auxiliary vector
  * @see libc/sysv/consts.sh
  * @see System Five Application Binary Interface § 3.4.3
  * @error ENOENT when value not found
@@ -34,6 +36,8 @@ unsigned long getauxval(unsigned long key) {
   x = __getauxval(key);
   if (x.isfound) {
     return x.value;
+  } else if (key == AT_PAGESZ) {
+    return __pagesize;
   } else {
     errno = ENOENT;
     return 0;
