@@ -68,7 +68,7 @@ static int __getsockpeername(int fd, struct sockaddr *out_addr,
                              int impl_sysv(int, void *, uint32_t *),
                              int impl_win32(uint64_t, void *, uint32_t *)) {
   int rc;
-  struct sockaddr_storage ss = {0};
+  struct sockaddr_storage ss = {};  // the whole union (connect-nt.c)
   uint32_t size = sizeof(ss);
 
   if (kisdangerous(out_addr) || kisdangerous(inout_addrsize)) {

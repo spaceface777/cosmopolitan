@@ -65,7 +65,11 @@ textwindows static int sys_connect_nt_impl(struct Fd *f, const void *addr,
 
   // winsock requires bind() be called beforehand
   if (!f->isbound) {
-    struct sockaddr_storage ss = {0};
+    // {} and not {0}: since gcc 15, {0} sets only the first member of a
+    // union (ss_family), which left the port and address of this bind to
+    // whatever was on the stack: "Address not available" or "Address
+    // already in use" from connect(), now and then
+    struct sockaddr_storage ss = {};
     ss.ss_family = ((struct sockaddr *)addr)->sa_family;
     if (sys_bind_nt(f, &ss, sizeof(ss)) == -1)
       return -1;
