@@ -20,10 +20,23 @@ struct WinArmLib {
   const char16_t *path16; /* the program's path, which isn't the loader's */
 };
 
+/**
+ * The dlls a process had loaded when it forked, which the child loads
+ * again at the same addresses (see fork-nt.c).
+ */
+struct WinArmForkDlls {
+  int n;
+  void *base[128];
+  uint16_t path[128]; /* offsets into paths */
+  char16_t paths[8192];
+};
+
 extern struct WinArmLib *__winarm;
+extern struct WinArmForkDlls __winarm_fork_dlls;
 
 void __winarm_init(char **);
 char **__winarm_environ(void);
+void __winarm_fork_child(void) wontreturn;
 
 COSMOPOLITAN_C_END_
 #endif /* COSMOPOLITAN_LIBC_RUNTIME_WINARM_INTERNAL_H_ */
