@@ -608,11 +608,19 @@ apesh:	.ascii	"\n@\n#'\"\n"			// sixth edition shebang
 //	There is no system-wide APE loader, but there is one
 //	embedded inside the APE. So if the system is not MacOs,
 //	extract the loader into a temp folder, and use it to
-//	load the APE without modifying it.
+//	load the APE without modifying it. MacOs shares that
+//	path among all CPUs: Rosetta runs this x86-64 program,
+//	and an x86-64 loader there would start every later APE
+//	under Rosetta too. So on MacOs use the universal loader
+//	that another APE installed there, or else extract this
+//	one beside it, under a name that nothing else starts.
 	.ascii	  "[ x\"$1\" != x--assimilate ] && {\n"
 	.ascii	    "t=\"${TMPDIR:-${HOME:-.}}/.ape-"
 	.ascii	     APE_VERSION_STR
 	.ascii	     "\"\n"
+#if SupportsXnu()
+	.ascii	    "[ -d /Applications ] && [ ! -x \"$t\" ] && t=\"$t-x86_64\"\n"
+#endif /* SupportsXnu() */
 	.ascii	    "[ -x \"$t\" ] || {\n"
 	.ascii	      "/bin/mkdir -p \"${t%/*}\" &&\n"
 	.ascii	      "/bin/dd if=\"$o\" of=\"$t.$$\" skip="
