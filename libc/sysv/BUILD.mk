@@ -101,6 +101,12 @@ o/$(MODE)/libc/sysv/sysret.o: private			\
 			-fno-sanitize=all		\
 			-mgeneral-regs-only
 
+# __get_pib() is privileged. On AArch64 it reads the Windows TLS by
+# pointer arithmetic, which UBSan would check with a call to libc/intrin
+o/$(MODE)/libc/sysv/pib.o: private			\
+		CFLAGS +=				\
+			-fno-sanitize=all
+
 # this shaves 6kb off code size
 o/$(MODE)/libc/sysv/errno.o				\
 o/$(MODE)/libc/sysv/errno-windows.o			\

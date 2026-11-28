@@ -107,6 +107,16 @@ forceinline pureconst struct CosmoTib *__get_tls_win32(void) {
           : "r"((long)__tls_index)
           : "memory");
   return tib;
+#elif defined(__aarch64__)
+  // x18 is the TEB on Windows; its TlsSlots array is at 0x1480 too
+  struct CosmoTib *tib;
+  __asm__("add\t%0,x18,#0x1000\n\t"
+          "add\t%0,%0,#0x480\n\t"
+          "ldr\t%0,[%0,%1,lsl #3]"
+          : "=&r"(tib)
+          : "r"((long)__tls_index)
+          : "memory");
+  return tib;
 #else
   return 0;
 #endif
@@ -116,6 +126,14 @@ forceinline void __set_tls_win32(void *tls) {
 #ifdef __x86_64__
   __asm__ volatile("mov\t%1,%%gs:0x1480(,%0,8)"
                    : /* no outputs */
+                   : "r"((long)__tls_index), "r"(tls)
+                   : "memory");
+#elif defined(__aarch64__)
+  long slot;
+  __asm__ volatile("add\t%0,x18,#0x1000\n\t"
+                   "add\t%0,%0,#0x480\n\t"
+                   "str\t%2,[%0,%1,lsl #3]"
+                   : "=&r"(slot)
                    : "r"((long)__tls_index), "r"(tls)
                    : "memory");
 #endif
