@@ -149,13 +149,16 @@ dontinline static errno_t pthread_mutex_unlock_impl(pthread_mutex_t *mutex) {
   // use superior mutexes if possible
   if (MUTEX_PSHARED(word) == PTHREAD_PROCESS_PRIVATE &&  //
       _weaken(nsync_mu_unlock)) {
+    // remember the fast path while the mutex is still ours. once it's
+    // unlocked, another thread may destroy it and reuse its memory
+    bool tracked = MUTEX_TYPE(word) == PTHREAD_MUTEX_ERRORCHECK || IsModeDbg();
+    if (!tracked)
+      mutex->_unlock = pthread_mutex_unlock_nsync;
     _weaken(nsync_mu_unlock)((nsync_mu *)mutex->_nsync);
-    if (MUTEX_TYPE(word) == PTHREAD_MUTEX_ERRORCHECK || IsModeDbg()) {
+    if (tracked) {
       if (IsTiny())
         return EINVAL;
       __deadlock_untrack(mutex);
-    } else {
-      mutex->_unlock = pthread_mutex_unlock_nsync;
     }
     return 0;
   }
