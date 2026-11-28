@@ -25,6 +25,33 @@ struct NtXmmSaveArea32 { /* basically same as struct FpuState */
   uint8_t Reserved4[96];
 };
 
+#ifdef __aarch64__
+
+/* ARM64 CONTEXT (winnt.h ARM64_NT_CONTEXT), 912 bytes */
+struct NtContext {
+  uint32_t ContextFlags;
+  uint32_t Cpsr;
+  union {
+    struct {
+      uint64_t X0, X1, X2, X3, X4, X5, X6, X7, X8, X9, X10, X11, X12, X13,
+          X14, X15, X16, X17, X18, X19, X20, X21, X22, X23, X24, X25, X26,
+          X27, X28, Fp, Lr;
+    };
+    uint64_t X[31];
+  };
+  uint64_t Sp;
+  uint64_t Pc;
+  struct NtM128A V[32];
+  uint32_t Fpcr;
+  uint32_t Fpsr;
+  uint32_t Bcr[8];
+  uint64_t Bvr[8];
+  uint32_t Wcr[2];
+  uint64_t Wvr[2];
+} forcealign(16);
+
+#else
+
 struct NtContext {
   uint64_t P1Home, P2Home, P3Home, P4Home, P5Home, P6Home;
   uint32_t ContextFlags;
@@ -53,5 +80,7 @@ struct NtContext {
   uint64_t LastExceptionToRip;
   uint64_t LastExceptionFromRip;
 } forcealign(16);
+
+#endif /* __aarch64__ */
 
 #endif /* COSMOPOLITAN_LIBC_NT_STRUCT_CONTEXT_H_ */
