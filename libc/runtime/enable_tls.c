@@ -274,7 +274,8 @@ textstartup void __enable_tls(void) {
   _pthread_list = &_pthread_static.list;
 
   // ask the operating system to change the x86 segment register
-  if (IsWindows())
+  // aarch64 allocated its windows tls slot at startup (__winarm_init)
+  if (IsWindows() && !IsAarch64())
     __tls_index = TlsAlloc();
   __set_tls(tib);
 

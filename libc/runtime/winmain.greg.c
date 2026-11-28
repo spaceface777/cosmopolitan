@@ -45,6 +45,7 @@
 #include "libc/nt/signals.h"
 #include "libc/nt/struct/systeminfo.h"
 #include "libc/nt/systeminfo.h"
+#include "libc/nt/thread.h"
 #include "libc/nt/thunk/msabi.h"
 #include "libc/runtime/internal.h"
 #include "libc/runtime/runtime.h"
@@ -53,12 +54,12 @@
 #include "libc/serialize.h"
 #include "libc/sock/internal.h"
 #include "libc/str/str.h"
+#include "libc/sysv/consts/map.h"
 #include "libc/sysv/consts/prot.h"
 #include "libc/sysv/consts/sig.h"
 #include "libc/sysv/pib.h"
 #include "libc/thread/tls.h"
-// AArch64 programs start through the APE loader and cosmo2.c instead
-#if SupportsWindows() && defined(__x86_64__)
+#if SupportsWindows()
 
 __static_yoink("__rlimit_init");
 
@@ -87,11 +88,13 @@ __msabi extern typeof(SetConsoleOutputCP) *const __imp_SetConsoleOutputCP;
 __msabi extern typeof(SetEnvironmentVariable) *const __imp_SetEnvironmentVariableW;
 __msabi extern typeof(SetStdHandle) *const __imp_SetStdHandle;
 __msabi extern typeof(TerminateProcess) *const __imp_TerminateProcess;
+__msabi extern typeof(TlsAlloc) *const __imp_TlsAlloc;
 __msabi extern typeof(VirtualAllocEx) *const __imp_VirtualAllocEx;
 __msabi extern typeof(VirtualProtectEx) *const __imp_VirtualProtectEx;
 __msabi extern typeof(WriteFile) *const __imp_WriteFile;
 // clang-format on
 
+#ifdef __x86_64__
 void cosmo(int, char **, char **, long (*)[2]) wontreturn;
 void __stack_call(int, char **, char **, long (*)[2],
                   void (*)(int, char **, char **, long (*)[2]),
@@ -100,6 +103,7 @@ void __stack_call(int, char **, char **, long (*)[2],
 bool __winmain_isfork;
 intptr_t __winmain_jmpbuf[5];
 struct CosmoTib *__winmain_tib;
+#endif
 extern atomic_ulong __fake_process_signals;
 
 __funline int IsAlpha(int c) {
@@ -235,6 +239,7 @@ abi static void WinFixArgv(char **argv) {
   }
 }
 
+#ifdef __x86_64__
 // main function of windows init process
 // i.e. first process spawned that isn't forked
 abi wontreturn static void WinInit(const char16_t *cmdline) {
@@ -280,6 +285,7 @@ abi wontreturn static void WinInit(const char16_t *cmdline) {
   // handover control to cosmopolitan runtime
   __stack_call(count, wa->argv, wa->envp, wa->auxv, cosmo, wa);
 }
+#endif /* __x86_64__ */
 
 static int Atoi(const char16_t *str) {
   int c;
@@ -364,6 +370,8 @@ abi static int WinStartProcess(void) {
   return 0;
 }
 
+#ifdef __x86_64__
+
 abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
                     const char *lpCmdLine, int64_t nCmdShow) {
   int rc;
@@ -382,4 +390,49 @@ abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
   WinInit(__imp_GetCommandLineW());
 }
 
-#endif
+#else /* __aarch64__ */
+
+/**
+ * Prepares an AArch64 program for Windows, called early by cosmo().
+ *
+ * The APE loader has already built argv and the environment in the
+ * Linux style. This does what WinMain() does on x86-64 besides that.
+ *
+ * @param argv is modified in place to unixify dos paths
+ */
+textwindows void __winarm_init(char **argv) {
+  int rc;
+  // windows code finds the tib through a tls slot, not just x28
+  __tls_index = __imp_TlsAlloc();
+  __set_tls_win32(__get_tls());
+  ftrace_enabled(-1);
+  if ((rc = WinStartEarly()) || (rc = WinStartProcess()))
+    __imp_TerminateProcess(-1, rc);
+  WinInitConsole(true);  // the loader is a console program
+  WinFixArgv(argv);
+  ftrace_enabled(+1);
+}
+
+/**
+ * Builds the environment of an AArch64 program on Windows.
+ *
+ * This is the loader's environment plus $TERM, $USER and $HOME, as on
+ * x86-64. It's called by cosmo() once mmap() works.
+ */
+textwindows char **__winarm_environ(void) {
+  char16_t tmp16[257];
+  WinInitEnviron(&tmp16);
+  struct WinArgs *wa = mmap(0, sizeof(struct WinArgs), PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (wa == MAP_FAILED)
+    __imp_TerminateProcess(-1, 12);
+  char16_t *env16 = __imp_GetEnvironmentStringsW();
+  GetDosEnviron(env16, wa->envblock, ARRAYLEN(wa->envblock) - 8, wa->envp,
+                ARRAYLEN(wa->envp) - 1);
+  __imp_FreeEnvironmentStringsW(env16);
+  return wa->envp;
+}
+
+#endif /* __x86_64__ */
+
+#endif /* SupportsWindows() */

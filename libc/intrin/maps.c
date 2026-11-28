@@ -34,6 +34,7 @@
 #include "libc/nt/enum/pageflags.h"
 #include "libc/nt/memory.h"
 #include "libc/nt/runtime.h"
+#include "libc/nt/struct/memorybasicinformation.h"
 #include "libc/runtime/runtime.h"
 #include "libc/runtime/stack.h"
 #include "libc/runtime/syslib.internal.h"
@@ -363,6 +364,21 @@ void __maps_unmark(void *addr, size_t size) {
   }
 }
 
+// records part of the executable image
+static void __maps_track_image(char *addr, size_t size, int prot, bool iscow) {
+  struct Map *map;
+  if (!(map = __maps_alloc()))
+    return;
+  map->addr = addr;
+  map->size = size;
+  map->prot = prot;
+  map->flags = MAP_NOFORK;
+  map->hand = MAPS_VIRTUAL;
+  map->iscow = iscow;
+  __maps_insert(map);
+  __maps_mark(addr, size);
+}
+
 textstartup void __maps_init(void) {
   if (__maps.once)
     return;
@@ -397,18 +413,29 @@ textstartup void __maps_init(void) {
     struct AddrSize stack = __get_main_stack();
     __maps_stack(stack.addr - guardsize, pagesz, guardsize,
                  guardsize + stack.size, (uintptr_t)ape_stack_prot);
+  } else if (IsAarch64()) {
+    // the ape loader allocated our stack, with a guard page at bottom
+    struct NtMemoryBasicInformation mi;
+    if (VirtualQuery(__builtin_frame_address(0), &mi, sizeof(mi))) {
+      char *top = (char *)mi.BaseAddress + mi.RegionSize;
+      char *bot = (char *)mi.AllocationBase;
+      __maps_stack(bot, pagesz, pagesz, top - bot, (uintptr_t)ape_stack_prot);
+    }
   }
 
   // record .text and .data mappings
+  // the windows ape loader for aarch64 maps .text and .rodata as views
+  // of the file, which only become writable with copy-on-write access
+  bool cow = IsWindows() && IsAarch64();
   if (&_rodata[0] > &__executable_start[0])
-    __maps_track((char *)__executable_start, _rodata - __executable_start,
-                 PROT_READ | PROT_EXEC, MAP_NOFORK);
+    __maps_track_image((char *)__executable_start, _rodata - __executable_start,
+                       PROT_READ | PROT_EXEC, cow);
   if (&_etext[0] > &_rodata[0])
-    __maps_track((char *)_rodata, _etext - _rodata, PROT_READ, MAP_NOFORK);
+    __maps_track_image((char *)_rodata, _etext - _rodata, PROT_READ, cow);
   uintptr_t ds = ((uintptr_t)_etext + pagesz - 1) & -pagesz;
   if (ds < (uintptr_t)_end)
-    __maps_track((char *)ds, (uintptr_t)_end - ds, PROT_READ | PROT_WRITE,
-                 MAP_NOFORK);
+    __maps_track_image((char *)ds, (uintptr_t)_end - ds, PROT_READ | PROT_WRITE,
+                       false);
 
   __maps_unlock();
 }
