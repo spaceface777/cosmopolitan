@@ -73,8 +73,6 @@ struct CloneArgs {
 int sys_set_tls(uintptr_t, void *);
 int __stack_call(void *, int, long, long, int (*)(void *), long);
 
-#ifdef __x86_64__
-
 ////////////////////////////////////////////////////////////////////////////////
 // THE NEW TECHNOLOGY
 
@@ -82,12 +80,20 @@ __msabi extern typeof(ExitThread) *const __imp_ExitThread;
 __msabi extern typeof(GetCurrentThreadId) *const __imp_GetCurrentThreadId;
 __msabi extern typeof(WakeByAddressAll) *const __imp_WakeByAddressAll;
 
+#ifdef __x86_64__
 textwindows dontinstrument wontreturn static void  //
 WinThreadEntry(int rdi,                            // rcx
                int rsi,                            // rdx
                int rdx,                            // r8
                struct CloneArgs *wt) {             // r9
   __set_tls_win32(wt->tls);
+#else
+textwindows dontinstrument wontreturn static void  //
+WinThreadEntry(struct CloneArgs *wt) {             // x0
+  // windows code finds the tib in the tls slot, and aarch64 code in x28
+  __set_tls_win32((struct CosmoTib *)wt->tls - 1);
+  asm volatile("mov\tx28,%0" : /* no outputs */ : "r"(wt->tls));
+#endif
   int tid = __imp_GetCurrentThreadId();
   atomic_int *ctid = wt->ctid;
   atomic_init(ctid, tid);
@@ -124,13 +130,19 @@ textwindows static errno_t CloneWindows(int (*func)(void *), char *stk,
   if ((h = CreateThread(0, 65536, (void *)WinThreadEntry, wt,
                         kNtStackSizeParamIsAReservation, &utid))) {
     atomic_init(ptid, utid);
+#ifdef __x86_64__
     struct CosmoTib *tib = tls;
+#else
+    struct CosmoTib *tib = (struct CosmoTib *)tls - 1;
+#endif
     atomic_store_explicit(&tib->tib_syshand, h, memory_order_release);
     return 0;
   } else {
     return __errno_host2linux(GetLastError());
   }
 }
+
+#ifdef __x86_64__
 
 ////////////////////////////////////////////////////////////////////////////////
 // XNU'S NOT UNIX
@@ -597,9 +609,9 @@ errno_t __clone(void *func, void *stk, size_t stksz, int flags, void *arg,
 #endif
   } else if (IsFreebsd()) {
     err = CloneFreebsd(func, stk, stksz, arg, tls, ptid, ctid);
-#if defined(__x86_64__)
   } else if (IsWindows()) {
     err = CloneWindows(func, stk, stksz, arg, tls, ptid, ctid);
+#if defined(__x86_64__)
   } else if (IsNetbsd()) {
     err = CloneNetbsd(func, stk, stksz, arg, tls, ptid, ctid);
   } else if (IsOpenbsd()) {
