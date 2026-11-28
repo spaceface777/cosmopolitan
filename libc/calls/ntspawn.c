@@ -43,6 +43,7 @@
 #include "libc/nt/struct/startupinfo.h"
 #include "libc/nt/struct/startupinfoex.h"
 #include "libc/nt/thunk/msabi.h"
+#include "libc/proc/execve.internal.h"
 #include "libc/proc/ntspawn.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/at.h"
@@ -99,6 +100,21 @@ textwindows static int ntspawn_bin(const char **path, char save[PATH_MAX],
   return __mkntpathath(AT_FDCWD, buf, path16, false);
 }
 
+// tells if a program is an ape, which reads `/c/...` arguments as is
+textwindows static bool ntspawn_isape(const char16_t *path16) {
+  char buf[8];
+  uint32_t got;
+  intptr_t fh = CreateFile(
+      path16, kNtFileGenericRead,
+      kNtFileShareRead | kNtFileShareWrite | kNtFileShareDelete, 0,
+      kNtOpenExisting, kNtFileAttributeNormal | kNtFileFlagBackupSemantics, 0);
+  if (fh == -1)
+    return false;
+  bool32 ok = ReadFile(fh, buf, 8, &got, 0);
+  CloseHandle(fh);
+  return ok && got == 8 && IsApeMagic(buf);
+}
+
 textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
 
   // make executable path
@@ -126,8 +142,10 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
 
   // handle shebang
   size_t i = 0;  // represents space of sb->cmdline consumed
+  bool native = true;  // not a cosmo program
   if (p[0] == 'M' && p[1] == 'Z') {
     // it's a windows executable
+    native = !(got >= 8 && IsApeMagic(p));
   } else if (p[0] == '#' && p[1] == '!') {
     p += 2;
     // make sure we got a complete first line
@@ -163,24 +181,27 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
     // ignore argv[0]
     if (*a->argv)
       ++a->argv;
-    // prepend arguments
-    if ((i += mkntcmdline(sb->cmdline + i, argv, 32767 - i)) >= 32767 - 1)
-      return e2big();
-    sb->cmdline[i++] = ' ';
-    sb->cmdline[i] = 0;
     // setup the true executable path
     // which keeps argv[0] as it's written, like linux
     const char *interp = argv[0];
     if (__mkntpathath(a->dirhand, interp, sb->path, false) == -1 ||
         ntspawn_bin(&interp, sb->interp, sb->path) == -1)
       return -1;
+    native = !ntspawn_isape(sb->path);
+    // prepend arguments
+    if ((i += __mkntcmdline(sb->cmdline + i, argv, 32767 - i, native)) >=
+        32767 - 1)
+      return e2big();
+    sb->cmdline[i++] = ' ';
+    sb->cmdline[i] = 0;
   } else {
     // it's something else
     return enoexec();
   }
 
   // setup arguments and environment
-  if ((i += mkntcmdline(sb->cmdline + i, a->argv, 32767 - i)) >= 32767)
+  if ((i += __mkntcmdline(sb->cmdline + i, a->argv, 32767 - i, native)) >=
+      32767)
     return e2big();
   if (mkntenvblock(sb->envblock, a->envp, a->extravars, sb->envbuf) == -1)
     return -1;
