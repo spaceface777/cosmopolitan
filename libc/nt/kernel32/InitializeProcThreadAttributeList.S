@@ -11,8 +11,9 @@ InitializeProcThreadAttributeList:
 	mov	__imp_InitializeProcThreadAttributeList(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_InitializeProcThreadAttributeList
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	InitializeProcThreadAttributeList,globl
 	.previous

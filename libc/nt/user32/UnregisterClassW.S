@@ -11,8 +11,9 @@ UnregisterClass:
 	mov	__imp_UnregisterClassW(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_UnregisterClassW
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	UnregisterClass,globl
 	.previous

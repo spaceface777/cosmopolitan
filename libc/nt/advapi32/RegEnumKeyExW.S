@@ -11,8 +11,9 @@ RegEnumKeyEx:
 	mov	__imp_RegEnumKeyExW(%rip),%rax
 	jmp	__sysv2nt8
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_RegEnumKeyExW
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	RegEnumKeyEx,globl
 	.previous
