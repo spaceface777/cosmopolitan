@@ -116,6 +116,10 @@ dontinline long systemfive_cancellable(void) {
  */
 long systemfive(void) {
 
+  // windows has no system call interface we could use
+  if (IsWindows())
+    return enosys();
+
   // handle special cases
   if (IsLinux() || IsFreebsd()) {
     if (IsFreebsd())
