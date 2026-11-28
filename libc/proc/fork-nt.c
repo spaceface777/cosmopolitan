@@ -63,7 +63,7 @@
 #include "libc/sysv/errfuns.h"
 #include "libc/sysv/pib.h"
 #include "libc/thread/tls.h"
-#if SupportsWindows()
+#if SupportsWindows() && defined(__x86_64__)
 
 extern long __klog_handle;
 extern bool __winmain_isfork;
@@ -486,6 +486,13 @@ textwindows int sys_fork_nt(void) {
   }
   __winmain_isfork = false;
   return rc;
+}
+
+#elif SupportsWindows()
+
+// TODO(winarm64): the parent builds the child's memory from outside
+textwindows int sys_fork_nt(void) {
+  return enosys();
 }
 
 #endif /* __x86_64__ */
