@@ -13,7 +13,7 @@
  */
 #define SUPPORT_VECTOR (_HOSTLINUX | _HOSTWINDOWS | _HOSTXNU)
 #else
-#define SUPPORT_VECTOR (_HOSTLINUX | _HOSTXNU)
+#define SUPPORT_VECTOR (_HOSTLINUX | _HOSTWINDOWS | _HOSTXNU)
 #endif
 #endif
 
@@ -80,14 +80,17 @@
 
 #ifdef __x86_64__
 #define SupportsMetal()   ((SUPPORT_VECTOR & _HOSTMETAL) == _HOSTMETAL)
-#define SupportsWindows() ((SUPPORT_VECTOR & _HOSTWINDOWS) == _HOSTWINDOWS)
 #define SupportsOpenbsd() ((SUPPORT_VECTOR & _HOSTOPENBSD) == _HOSTOPENBSD)
 #define SupportsNetbsd()  ((SUPPORT_VECTOR & _HOSTNETBSD) == _HOSTNETBSD)
 #else
 #define SupportsMetal()   0
-#define SupportsWindows() 0
 #define SupportsOpenbsd() 0
 #define SupportsNetbsd()  0
+#endif
+#if defined(__x86_64__) || defined(__aarch64__)
+#define SupportsWindows() ((SUPPORT_VECTOR & _HOSTWINDOWS) == _HOSTWINDOWS)
+#else
+#define SupportsWindows() 0
 #endif
 
 #ifndef __ASSEMBLER__
