@@ -57,7 +57,8 @@
 #include "libc/sysv/consts/sig.h"
 #include "libc/sysv/pib.h"
 #include "libc/thread/tls.h"
-#if SupportsWindows()
+// AArch64 programs start through the APE loader and cosmo2.c instead
+#if SupportsWindows() && defined(__x86_64__)
 
 __static_yoink("__rlimit_init");
 

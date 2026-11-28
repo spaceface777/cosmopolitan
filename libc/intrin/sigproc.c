@@ -16,6 +16,7 @@
 │ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR             │
 │ PERFORMANCE OF THIS SOFTWARE.                                                │
 ╚─────────────────────────────────────────────────────────────────────────────*/
+#include "libc/dce.h"
 #include "libc/atomic.h"
 #include "libc/calls/sig.internal.h"
 #include "libc/calls/syscall_support-nt.internal.h"
@@ -36,7 +37,7 @@
 #include "libc/nt/runtime.h"
 #include "libc/nt/thunk/msabi.h"
 #include "libc/str/str.h"
-#ifdef __x86_64__
+#if SupportsWindows()
 
 #define COSMO_PID_UPPER_BOUND 0x100000  // about one million
 #define COSMO_PID_LOWER_BOUND 0x10000   // avoid pids windows likes
@@ -179,4 +180,4 @@ textwindows atomic_ulong *__sig_map_process(int pid, int disposition) {
   return sigs;
 }
 
-#endif /* __x86_64__ */
+#endif /* SupportsWindows() */
