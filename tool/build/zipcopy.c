@@ -89,6 +89,10 @@ EXAMPLE\n\
   objcopy -SO binary foo.dbg foo\n\
   zipcopy foo.dbg foo\n\
 \n\
+  If the destination is a PE image whose last sections end\n\
+  after its end, which objcopy makes when a section follows\n\
+  .data, it is padded with zeros to their end first.\n\
+\n\
 \n\
 ",
             NULL);
@@ -110,6 +114,48 @@ static void GetOpts(int argc, char *argv[]) {
   }
   inpath = argv[optind + 0];
   outpath = argv[optind + 1];
+}
+
+// makes the destination, if it's a pe image, as long as its section
+// table says. objcopy -O binary stops at the end of the last section
+// with contents, but the pe header extends .data to the page aligned
+// start of .bss, which differs if a section follows .data, such as an
+// orphan section: windows refuses the short file. the gap is less than
+// the linker's page size: a larger one is a broken header, which pecheck
+// and windows report
+static void PadPeImage(void) {
+  int fd;
+  ssize_t size;
+  unsigned char mz[64], pe[24], sh[40];
+  if ((fd = open(outpath, O_RDWR)) == -1) {
+    if (errno == ENOENT)
+      return;
+    SysDie(outpath, "open");
+  }
+  if ((size = lseek(fd, 0, SEEK_END)) == -1)
+    SysDie(outpath, "lseek");
+  if (pread(fd, mz, sizeof(mz), 0) != sizeof(mz) || READ16LE(mz) != ('M' | 'Z' << 8))
+    goto Done;
+  uint32_t lfanew = READ32LE(mz + 60);
+  if (pread(fd, pe, sizeof(pe), lfanew) != sizeof(pe) ||
+      READ32LE(pe) != ('P' | 'E' << 8))
+    goto Done;
+  uint64_t end = 0;
+  for (unsigned i = 0; i < READ16LE(pe + 6); ++i) {
+    if (pread(fd, sh, sizeof(sh), lfanew + 24 + READ16LE(pe + 20) + i * 40ull) !=
+        sizeof(sh))
+      Die(outpath, "pe section table overflow");
+    uint32_t rawsize = READ32LE(sh + 16);
+    uint32_t rawoffset = READ32LE(sh + 20);
+    if (rawsize && rawoffset + (uint64_t)rawsize > end)
+      end = rawoffset + (uint64_t)rawsize;
+  }
+  if (end > (uint64_t)size && end - size < 65536)
+    if (ftruncate(fd, end))
+      SysDie(outpath, "ftruncate");
+Done:
+  if (close(fd))
+    SysDie(outpath, "close");
 }
 
 static void CopyZip(void) {
@@ -235,6 +281,7 @@ int main(int argc, char *argv[]) {
       MAP_FAILED) {
     SysDie(inpath, "mmap");
   }
+  PadPeImage();
   CopyZip();
   if (munmap(inmap, insize)) {
     SysDie(inpath, "munmap");
