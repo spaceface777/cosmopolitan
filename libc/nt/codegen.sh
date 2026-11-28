@@ -45,14 +45,14 @@ imp() {
     # Generate System Five ABI translating thunks
     if [ -n "$NAME" ]; then
       case "$ARITY" in
-        0)     thunk0 "$NAME" "$ACTUAL" "$NAME" ;;
-        1)     thunk1 "$NAME" "$ACTUAL" "$NAME" ;;
-        2|3|4) thunk "$NAME" "$ACTUAL" __sysv2nt "$NAME" ;;
-        5|6)   thunk "$NAME" "$ACTUAL" __sysv2nt6 "$NAME" ;;
-        7|8)   thunk "$NAME" "$ACTUAL" __sysv2nt8 "$NAME" ;;
-        9|10)  thunk "$NAME" "$ACTUAL" __sysv2nt10 "$NAME" ;;
-        11|12) thunk "$NAME" "$ACTUAL" __sysv2nt12 "$NAME" ;;
-        13|14) thunk "$NAME" "$ACTUAL" __sysv2nt14 "$NAME" ;;
+        0)     thunk0 "$NAME" "$ACTUAL" "$ACTUAL" "$NAME" ;;
+        1)     thunk1 "$NAME" "$ACTUAL" "$ACTUAL" "$NAME" ;;
+        2|3|4) thunk "$NAME" "$ACTUAL" __sysv2nt "$ACTUAL" "$NAME" ;;
+        5|6)   thunk "$NAME" "$ACTUAL" __sysv2nt6 "$ACTUAL" "$NAME" ;;
+        7|8)   thunk "$NAME" "$ACTUAL" __sysv2nt8 "$ACTUAL" "$NAME" ;;
+        9|10)  thunk "$NAME" "$ACTUAL" __sysv2nt10 "$ACTUAL" "$NAME" ;;
+        11|12) thunk "$NAME" "$ACTUAL" __sysv2nt12 "$ACTUAL" "$NAME" ;;
+        13|14) thunk "$NAME" "$ACTUAL" __sysv2nt14 "$ACTUAL" "$NAME" ;;
       esac
     fi
   } >libc/nt/$DLL/$ACTUAL.S
@@ -70,8 +70,9 @@ thunk() {
 	mov	__imp_%s(%%rip),%%rax
 	jmp	%s
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_%s
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	%s,globl
 	.previous
@@ -90,10 +91,12 @@ thunk0() {
 	sub	$32,%%rsp
 	call	*__imp_%s(%%rip)
 	leave
-#elif defined(__aarch64__)
-	mov	x0,#0
-#endif
 	ret
+#elif defined(__aarch64__)
+	ldr	x16,=__imp_%s
+	ldr	x16,[x16]
+	br	x16
+#endif
 	.endfn	%s,globl
 	.previous
 ' "$@"
@@ -112,10 +115,12 @@ thunk1() {
 	sub	$32,%%rsp
 	call	*__imp_%s(%%rip)
 	leave
-#elif defined(__aarch64__)
-	mov	x0,#0
-#endif
 	ret
+#elif defined(__aarch64__)
+	ldr	x16,=__imp_%s
+	ldr	x16,[x16]
+	br	x16
+#endif
 	.endfn	%s,globl
 	.previous
 ' "$@"

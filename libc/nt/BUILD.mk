@@ -33,6 +33,9 @@ LIBC_NT_ARTIFACTS += LIBC_NT_KERNEL32_A
 LIBC_NT_KERNEL32 = $(LIBC_NT_KERNEL32_A_DEPS) $(LIBC_NT_KERNEL32_A)
 LIBC_NT_KERNEL32_A = o/$(MODE)/libc/nt/kernel32.a
 LIBC_NT_KERNEL32_A_SRCS := $(wildcard libc/nt/kernel32/*.S) libc/nt/sysv2nt.S
+ifeq ($(ARCH), aarch64)
+LIBC_NT_KERNEL32_A_SRCS += libc/nt/ntlazy.S
+endif
 LIBC_NT_KERNEL32_A_OBJS = $(LIBC_NT_KERNEL32_A_SRCS:%.S=o/$(MODE)/%.o)
 LIBC_NT_KERNEL32_A_CHECKS = $(LIBC_NT_KERNEL32_A).pkg
 LIBC_NT_KERNEL32_A_DEPS :=				\
@@ -427,3 +430,11 @@ o/$(MODE)/libc/nt/%.o: libc/nt/%.S
 o/$(MODE)/libc/nt:					\
 		$(LIBC_NT_LIBS)				\
 		$(LIBC_NT_CHECKS)
+
+# the import stubs are real code on aarch64 too, where windows programs
+# resolve them at run time (libc/nt/ntlazy.S); by default, build/rules.mk
+# assembles .S files as empty objects on aarch64
+ifeq ($(ARCH), aarch64)
+o/$(MODE)/libc/nt/%.o: libc/nt/%.S
+	@$(COMPILE) -AOBJECTIFY.S $(OBJECTIFY.S) $(OUTPUT_OPTION) -c $<
+endif

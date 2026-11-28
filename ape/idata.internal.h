@@ -59,13 +59,45 @@
 	.size	"\dll\().\actual",.-"\dll\().\actual"
 	.previous
 #else
+//	AArch64 programs have no PE image of their own on Windows (the APE
+//	loader is), so imports are resolved at run time: the slot starts out
+//	pointing at a stub that asks the loader's GetProcAddress (__nt_lazy)
+	.ntlib	"\dll"
 	.section ".data.nt.\actual","aw",@progbits
 	.globl	"\fn"
+	.hidden	"\fn"
 	.balign	8
-	.weak	"\actual"
-"\fn":	.quad	"\actual"
+"\fn":	.quad	"\fn\().lazy"
+	.previous
+	.section ".rodata.nt.\actual","a",@progbits
+	.balign	8
+"\fn\().rec":
+	.quad	"\dll\().ntlib",1f
+1:	.asciz	"\actual"
+	.previous
+	.section .text.windows,"ax",@progbits
+"\fn\().lazy":
+	adrp	x16,"\fn"
+	add	x16,x16,:lo12:"\fn"
+	adrp	x17,"\fn\().rec"
+	add	x17,x17,:lo12:"\fn\().rec"
+	b	__nt_lazy
+	.previous
 #endif
 .endm
+#ifdef __aarch64__
+//	one cached module handle and file name per dll, shared by its imports
+.macro	.ntlib	name:req
+  .section ".data.nt.lib.\name","awG",@progbits,"\name\().ntlib",comdat
+	.balign	8
+	.globl	"\name\().ntlib"
+	.hidden	"\name\().ntlib"
+"\name\().ntlib":
+	.quad	0
+	.asciz	"\name\().dll"
+  .previous
+.endm
+#endif
 
 //	Defines DLL import.
 //	@note	this is an implementation detail of .imp
