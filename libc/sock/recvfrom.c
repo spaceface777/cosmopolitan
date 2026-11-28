@@ -57,7 +57,7 @@ ssize_t recvfrom(int fd, void *buf, size_t size, int flags,
                  struct sockaddr *opt_out_srcaddr,
                  uint32_t *opt_inout_srcaddrsize) {
   ssize_t rc;
-  struct sockaddr_storage addr = {0};
+  struct sockaddr_storage addr = {};  // the whole union (connect-nt.c)
   uint32_t addrsize = sizeof(addr);
   BEGIN_CANCELATION_POINT;
 
