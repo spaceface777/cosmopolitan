@@ -36,7 +36,7 @@
 #include "libc/runtime/internal.h"
 #include "libc/sysv/consts/sig.h"
 #include "libc/sysv/pib.h"
-#ifdef __x86_64__
+#if SupportsWindows()
 
 __msabi extern typeof(DeleteFile) *const __imp_DeleteFileW;
 __msabi extern typeof(GetCurrentThreadId) *const __imp_GetCurrentThreadId;
@@ -135,4 +135,4 @@ textwindows void TerminateThisProcess(uint32_t dwExitCode) {
   __builtin_unreachable();
 }
 
-#endif /* __x86_64__ */
+#endif /* SupportsWindows() */
