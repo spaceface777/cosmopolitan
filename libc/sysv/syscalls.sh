@@ -233,7 +233,7 @@ scall	sys_lookup_dcookie	0xfffffffffffff0d4	0x012	globl # no wrapper
 scall	sys_epoll_create	0xfffffffffffff0d5	0xfff	globl hidden
 scall	sys_epoll_wait		0xfffffffffffff8e8	0xfff	globl hidden
 scall	sys_epoll_ctl		0xfffffffffffff0e9	0x015	globl hidden
-scall	sys_getdents		0x18606311020c40d9	0x03d	globl hidden # use opendir/readdir; four args b/c xnu, getdirentries on xnu, 32-bit on xnu/freebsd, a.k.a. getdents64 on linux, 64-bit on openbsd
+scall	sys_getdents		0x18606311021580d9	0x03d	globl hidden # use opendir/readdir; four args b/c xnu, getdirentries64 on xnu, 32-bit on freebsd, a.k.a. getdents64 on linux, 64-bit on openbsd
 scall	sys_set_tid_address	0xfffffffffffff0da	0x060	globl # no wrapper
 scall	sys_restart_syscall	0xfffffffffffff0db	0x080	globl # no wrapper
 scall	sys_semtimedop		0xfffffffffffff0dc	0x0c0	globl # no wrapper
