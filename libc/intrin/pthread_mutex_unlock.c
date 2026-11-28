@@ -149,12 +149,14 @@ dontinline static errno_t pthread_mutex_unlock_impl(pthread_mutex_t *mutex) {
     // on apple silicon we should just put our faith in ulock
     // otherwise *nsync gets struck down by the eye of sauron
     if (!IsXnuSilicon()) {
-      _weaken(nsync_mu_unlock)((nsync_mu *)mutex->_nsync);
-      if (MUTEX_TYPE(word) == PTHREAD_MUTEX_ERRORCHECK || IsModeDbg()) {
-        __deadlock_untrack(mutex);
-      } else {
+      // remember the fast path while the mutex is still ours: once it is
+      // unlocked, another thread may destroy it and reuse its memory
+      bool tracked = MUTEX_TYPE(word) == PTHREAD_MUTEX_ERRORCHECK || IsModeDbg();
+      if (!tracked)
         mutex->_unlock = pthread_mutex_unlock_nsync;
-      }
+      _weaken(nsync_mu_unlock)((nsync_mu *)mutex->_nsync);
+      if (tracked)
+        __deadlock_untrack(mutex);
       return 0;
     }
   }
