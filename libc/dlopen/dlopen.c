@@ -494,9 +494,6 @@ static uint8_t *movimm(uint8_t p[static 16], int reg, uint64_t val) {
 static void *foreign_thunk_sysv(void *func) {
   uint8_t *code, *p;
 #ifdef __x86_64__
-  // it is no longer needed
-  if (1)
-    return func;
   // movabs $func,%rax
   // movabs $foreign_tramp,%r10
   // jmp *%r10
@@ -652,21 +649,24 @@ dontinline static bool foreign_compile(char exe[hasatleast PATH_MAX]) {
 }
 
 static bool foreign_setup(void) {
-  // geth path of helper executable
   char exe[PATH_MAX];
-  if (!foreign_compile(exe)) {
-    return false;
+  const char *helper = IsLinux() ? getenv("COSMO_DLOPEN_HELPER") : 0;
+  if (!helper || !*helper) {
+    if (!foreign_compile(exe)) {
+      return false;
+    }
+    helper = exe;
   }
   // load helper executable into address space
 #ifdef __x86_64__
   struct CosmoTib *cosmo_tib = __get_tls();
 #endif
   if (!setjmp(__foreign.jb)) {
-    elf_exec(exe, environ);
+    elf_exec(helper, environ);
     return false;  // if elf_exec() returns, it failed
   }
 #ifdef __x86_64__
-  __foreign.tib = __get_tls();
+  __asm__("movabsq\t%%fs:0, %0" : "=r"(__foreign.tib));
   __set_tls(cosmo_tib);
 #endif
   __foreign.dlopen = foreign_thunk_sysv(__foreign.dlopen);
