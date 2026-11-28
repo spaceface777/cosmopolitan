@@ -41,6 +41,8 @@ ssize_t sys_readlinkat_nt(int, const char *, char *, size_t);
 void sys_getppid_nt_wipe(int, int);
 void sys_vfork_nt_exec(intptr_t);
 void sys_vfork_nt_exit(uint32_t);
+bool __winarm_host(void);
+bool __winarm_loader(const char16_t *, char16_t[1024]);
 
 COSMOPOLITAN_C_END_
 #endif /* COSMOPOLITAN_LIBC_CALLS_SYSCALL_NT_INTERNAL_H_ */
