@@ -98,50 +98,26 @@ TEST(getcwd, testNullBuf_allocatesResult) {
   EXPECT_STREQ("subdir", basename(gc(getcwd(0, 0))));
 }
 
-TEST(getcwd, magic) {
+// the system drive keeps its letter, like every other drive
+TEST(getcwd, systemDrive_keepsItsLetter) {
   if (!IsWindows())
     return;
   uint64_t r = _rand64();
   char c = __getcosmosdrive();
-  char short_path[128];
-  snprintf(short_path, 128, "/getcwd_test.%lx", r);
   char qualified_path[128];
   snprintf(qualified_path, 128, "/%c/getcwd_test.%lx", c, r);
   if (!mkdir(qualified_path, 0700)) {
     EXPECT_SYS(0, 0, chdir(qualified_path));
     char buf[128];
     EXPECT_NE(-1, __getcwd(buf, 128));
-    int rc = strcmp(buf, short_path);
+    int rc = strcmp(buf, qualified_path);
     chdir("/");
     rmdir(qualified_path);
     if (rc) {
-      fprintf(stderr, "getcwd magic test failed\n");
-      fprintf(stderr, "__getcwd said %s\n", buf);
-      fprintf(stderr, "but we wanted %s\n", short_path);
-      exit(1);
-    }
-  }
-}
-
-#if 0  // test test should be manually run
-TEST(getcwd, whenMagicShouldntHappen) {
-  if (!IsWindows())
-    return;
-  char c = __getcosmosdrive();
-  char qualified_path[128];
-  snprintf(qualified_path, 128, "/%c/x", c);
-  if (!mkdir(qualified_path, 0700)) {
-    EXPECT_SYS(0, 0, chdir(qualified_path));
-    char buf[128];
-    EXPECT_NE(-1, __getcwd(buf, 128));
-    int rc = strcmp(buf, qualified_path);
-    rmdir(qualified_path);
-    if (rc) {
-      fprintf(stderr, "getcwd magic test failed\n");
+      fprintf(stderr, "getcwd test failed\n");
       fprintf(stderr, "__getcwd said %s\n", buf);
       fprintf(stderr, "but we wanted %s\n", qualified_path);
       exit(1);
     }
   }
 }
-#endif
