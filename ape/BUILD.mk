@@ -147,7 +147,7 @@ APE_LOADER_FLAGS =				\
 	$<
 
 APE_SRCS_C = ape/loader.c
-APE_SRCS_S = $(filter %.S,$(APE_FILES))
+APE_SRCS_S = $(filter-out ape/ape-universal.S,$(filter %.S,$(APE_FILES)))
 APE_SRCS = $(APE_SRCS_C) $(APE_SRCS_S)
 APE_OBJS = $(APE_SRCS_S:%.S=o/$(MODE)/%.o)
 APE_CHECKS = $(APE_HDRS:%=o/%.ok)
@@ -174,13 +174,33 @@ o/$(MODE)/ape/ape-no-modify-self.o:		\
 		libc/runtime/mman.internal.h	\
 		libc/runtime/pc.internal.h	\
 		libc/sysv/consts/prot.h		\
-		o/$(MODE)/ape/ape.elf
+		o/$(MODE)/ape/ape.elf		\
+		o/$(MODE)/ape/ape.universal.gz
 	@$(COMPILE)				\
 		-AOBJECTIFY.S			\
 		$(OBJECTIFY.S)			\
 		$(OUTPUT_OPTION)		\
 		-DAPE_NO_MODIFY_SELF		\
-		-DAPE_LOADER='"o/$(MODE)/ape/ape.elf"' $<
+		-DAPE_LOADER='"o/$(MODE)/ape/ape.elf"'	\
+		-DAPE_LOADER_MACHO='"o/$(MODE)/ape/ape.universal.gz"' $<
+
+# the macOS loader of x86-64 apes, which ape.S embeds, gzipped: a universal
+# mach-o of ape.macho and the prebuilt apple silicon loader, which the build
+# can't make (see build/bootstrap/ape-arm64.sh)
+o/$(MODE)/ape/ape-universal.o:			\
+		ape/ape-universal.S		\
+		o/$(MODE)/ape/ape.macho		\
+		build/bootstrap/ape-arm64.macho
+	@$(COMPILE)				\
+		-AOBJECTIFY.S			\
+		$(OBJECTIFY.S)			\
+		$(OUTPUT_OPTION)		\
+		-DAPE_MACHO_X86_64='"o/$(MODE)/ape/ape.macho"' \
+		-DAPE_MACHO_ARM64='"build/bootstrap/ape-arm64.macho"' $<
+o/$(MODE)/ape/ape.universal: o/$(MODE)/ape/ape-universal.o
+	@$(COMPILE) -AOBJCOPY -T$@ $(OBJCOPY) -O binary -j .data.universal $< $@
+o/$(MODE)/ape/ape.universal.gz: o/$(MODE)/ape/ape.universal
+	@$(GZIP) -9c <$< >$@
 
 o/$(MODE)/ape/ape-copy-self.o:			\
 		ape/ape.S			\
@@ -249,6 +269,7 @@ o/$(MODE)/ape:	$(APE_CHECKS)			\
 		o/$(MODE)/ape/ape.lds		\
 		o/$(MODE)/ape/ape.elf		\
 		o/$(MODE)/ape/ape.macho		\
+		o/$(MODE)/ape/ape.universal	\
 
 endif
 
