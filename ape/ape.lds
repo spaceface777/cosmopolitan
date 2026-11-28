@@ -746,7 +746,13 @@ CHURN(WinMain);
 #endif /* SupportsXnu() */
 
 #if SupportsWindows() || SupportsMetal()
+#if SupportsMetal()
 #define LINK_WINDOWS (SupportsWindows() && !DEFINED(EfiMain))
+#else
+/* Without bare metal, don't name EfiMain: ld.lld links in every symbol that
+   the script names, so DEFINED(EfiMain) made every program an EFI app. */
+#define LINK_WINDOWS SupportsWindows()
+#endif
 PFSTUB4(ape_pe_offset, ape_pe - ape_mz);
 ape_pe_optsz = ape_pe_sections - (ape_pe + 24);
 ASSERT(ape_pe_optsz % 8 == 0, "SizeOfOptionalHeader must be multiple of 8");
@@ -763,7 +769,11 @@ v_ntsubsystem = (LINK_WINDOWS
                     ? kNtImageSubsystemWindowsGui
                     : kNtImageSubsystemWindowsCui)
                  : kNtImageSubsystemEfiApplication);
+#if SupportsMetal()
 ape_pe_entry = LINK_WINDOWS ? WinMain : EfiMain;
+#else
+ape_pe_entry = WinMain;
+#endif
 #endif
 
 #if SupportsXnu()
