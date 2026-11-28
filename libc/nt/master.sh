@@ -721,7 +721,9 @@ imp	'CsrClientCallServer'					CsrClientCallServer					ntdll		4
 imp	'LdrGetDllHandle'					LdrGetDllHandle						ntdll		4
 imp	'LdrGetProcedureAddress'				LdrGetProcedureAddress					ntdll		4
 imp	'LdrLoadDll'						LdrLoadDll						ntdll		4
+imp	'LdrLockLoaderLock'					LdrLockLoaderLock					ntdll		3
 imp	'LdrUnloadDll'						LdrUnloadDll						ntdll		1
+imp	'LdrUnlockLoaderLock'					LdrUnlockLoaderLock					ntdll		2
 imp	'NtAllocateVirtualMemory'				NtAllocateVirtualMemory					ntdll		6
 imp	'NtCallbackReturn'					NtCallbackReturn					ntdll		3
 imp	'NtCancelIoFile'					NtCancelIoFile						ntdll		2

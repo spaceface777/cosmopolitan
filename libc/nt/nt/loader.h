@@ -47,6 +47,9 @@ NtStatus LdrGetProcedureAddress(void *ModuleHandle,
 NtStatus LdrGetDllHandle(const char16_t *opt_PathToFile, uint32_t opt_Unused,
                          struct NtUnicodeString *ModuleFileName,
                          void **out_ModuleHandle);
+NtStatus LdrLockLoaderLock(uint32_t Flags, uint32_t *opt_out_Disposition,
+                           uintptr_t *out_Cookie);
+NtStatus LdrUnlockLoaderLock(uint32_t Flags, uintptr_t Cookie);
 
 COSMOPOLITAN_C_END_
 #endif /* COSMOPOLITAN_LIBC_NT_NT_LOADER_H_ */
