@@ -33,12 +33,16 @@ struct EnvBuilder {
   int vari;
 };
 
+// Windows sorts the block by name without regard to case, and a name is
+// one variable whatever its case: the environment keeps the case that
+// Windows gives (GetDosEnviron()), and a program may set `srctree` and
+// `SRCTREE`.
 static textwindows int Compare(const char *l, const char *r) {
   int a, b;
   size_t i = 0;
   for (;;) {
-    a = l[i] & 255;
-    b = r[i] & 255;
+    a = toupper(l[i] & 255);
+    b = toupper(r[i] & 255);
     if (a == '=')
       a = 0;
     if (b == '=')

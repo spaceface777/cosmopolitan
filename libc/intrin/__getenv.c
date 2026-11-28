@@ -20,9 +20,15 @@
 #include "libc/intrin/getenv.h"
 #include "libc/intrin/kprintf.h"
 
+#define ToUpper(c) ((c) >= 'a' && (c) <= 'z' ? (c) - 'a' + 'A' : (c))
+
+// Finds variable `k` (a name, or `name=value`) in `p`. On Windows, names
+// match without regard to (ASCII) case, as in Windows itself: the
+// environment keeps the case that Windows gives (GetDosEnviron()).
 __privileged optimizesize struct Env __getenv(char **p, const char *k) {
   char *t;
   int i, j;
+  bool nocase = IsWindows();
   for (i = 0; (t = p[i]); ++i) {
     for (j = 0;; ++j) {
       if (!k[j] || k[j] == '=') {
@@ -32,7 +38,8 @@ __privileged optimizesize struct Env __getenv(char **p, const char *k) {
           return (struct Env){t + j + 1, i};
         break;
       }
-      if (k[j] != t[j]) {
+      if (k[j] != t[j] &&
+          (!nocase || ToUpper(k[j] & 255) != ToUpper(t[j] & 255))) {
         break;
       }
     }
