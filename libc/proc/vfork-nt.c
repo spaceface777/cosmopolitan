@@ -40,7 +40,8 @@
 #include "libc/sysv/errfuns.h"
 #include "libc/sysv/pib.h"
 #include "libc/thread/tls.h"
-#if SupportsWindows()
+// TODO(winarm64): vfork.S doesn't emulate vfork() on aarch64 yet
+#if SupportsWindows() && defined(__x86_64__)
 
 extern struct CosmoPib __pib;
 
