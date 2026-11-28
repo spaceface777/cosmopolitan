@@ -1,0 +1,204 @@
+# Runs the test suite natively on every GitHub-hosted runner.
+#
+# build builds the x86-64 and AArch64 test suites, each on its own arch, and packs them
+# (.github/scripts/pack.sh) as thin x86-64 and thin AArch64 sets; fat packs the fat set.
+# test runs on every runner each set its CPU runs natively, and on Windows ARM64 the thin
+# x86-64 set under emulation too. selfhost rebuilds the tree on every runner that can run
+# the compiler (all but Windows ARM64, which has no native cosmocc yet) with the make and
+# build tools that build built, and runs the tests through make.
+
+name: test
+
+on:
+  push:
+    branches:
+      - "winarm64"
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/scripts/tz.sh tz.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tz
+          path: tz.tar
+          retention-days: 3
+
+  build:
+    needs: tz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    strategy:
+      matrix:
+        include:
+          - {arch: x86_64, os: ubuntu-24.04}
+          - {arch: aarch64, os: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/scripts/binfmt.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: tz
+      - run: tar xf tz.tar && rm tz.tar
+      - run: sh .github/scripts/build.sh ${{ matrix.arch }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ matrix.arch }}
+          path: o/ci/*.log
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thin-${{ matrix.arch }}
+          path: o/ci/thin-${{ matrix.arch }}.tar
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boot-${{ matrix.arch }}
+          path: o/ci/boot-${{ matrix.arch }}.tar
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dbg-${{ matrix.arch }}
+          path: o/ci/dbg-${{ matrix.arch }}.tar
+          retention-days: 1
+
+  fat:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/scripts/binfmt.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dbg-*
+          merge-multiple: true
+      - run: tar xf dbg-x86_64.tar && tar xf dbg-aarch64.tar && rm dbg-*.tar
+      - run: sh .github/scripts/pack.sh fat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fat
+          path: o/ci/fat.tar
+          retention-days: 3
+
+  test:
+    needs: [build, fat]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-22.04
+          - ubuntu-24.04
+          - ubuntu-26.04
+          - ubuntu-22.04-arm
+          - ubuntu-24.04-arm
+          - ubuntu-26.04-arm
+          - windows-2022
+          - windows-2025
+          - windows-2025-vs2026
+          - windows-11-arm
+          - windows-11-vs2026-arm
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-26
+          - xcode-27
+        set: [thin, fat]
+        include:
+          - os: windows-11-arm
+            set: thin-x86_64
+          - os: windows-11-vs2026-arm
+            set: thin-x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - if: runner.os == 'Linux'
+        run: sh .github/scripts/binfmt.sh
+      - name: pick the set
+        shell: bash
+        run: |
+          # thin: the one this cpu runs natively
+          case ${{ matrix.set }} in
+            thin) [ "$RUNNER_ARCH" = ARM64 ] && s=thin-aarch64 || s=thin-x86_64 ;;
+            *) s=${{ matrix.set }} ;;
+          esac
+          echo "SET=$s" >>"$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.SET }}
+      - run: tar xf ${{ env.SET }}.tar
+        shell: bash
+      - if: runner.os != 'Windows'
+        run: sh .github/scripts/runtests.sh ${{ env.SET }}
+      - if: runner.os == 'Windows'
+        run: ./.github/scripts/runtests.ps1 ${{ env.SET }}
+        shell: pwsh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.os }}-${{ matrix.set }}
+          path: |
+            ${{ env.SET }}/results.txt
+            ${{ env.SET }}/failed
+          retention-days: 7
+
+  selfhost:
+    needs: [tz, build]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, arch: x86_64}
+          - {os: ubuntu-24.04, arch: x86_64}
+          - {os: ubuntu-26.04, arch: x86_64}
+          - {os: ubuntu-22.04-arm, arch: aarch64}
+          - {os: ubuntu-24.04-arm, arch: aarch64}
+          - {os: ubuntu-26.04-arm, arch: aarch64}
+          - {os: windows-2022, arch: x86_64}
+          - {os: windows-2025, arch: x86_64}
+          - {os: windows-2025-vs2026, arch: x86_64}
+          - {os: macos-15-intel, arch: x86_64}
+          - {os: macos-26-intel, arch: x86_64}
+          - {os: macos-15, arch: aarch64}
+          - {os: macos-26, arch: aarch64}
+          - {os: xcode-27, arch: aarch64}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # the tests read text files byte for byte, which git on Windows would check out with CRLF
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sh .github/scripts/binfmt.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: tz
+      - run: tar xf tz.tar && rm tz.tar
+      - uses: actions/download-artifact@v4
+        with:
+          name: boot-${{ matrix.arch }}
+          path: o/ci
+      - run: sh .github/scripts/selfhost.sh ${{ matrix.arch }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selfhost-${{ matrix.os }}
+          path: o/ci/*.log
+          retention-days: 7
