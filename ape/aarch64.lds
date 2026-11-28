@@ -1,6 +1,7 @@
 /*-*- mode: ld-script; indent-tabs-mode: nil; tab-width: 2; coding: utf-8   -*-│
 │ vi: set et sts=2 sw=2 fenc=utf-8                                         :vi │
 ╚─────────────────────────────────────────────────────────────────────────────*/
+#include "libc/elf/def.h"
 #include "libc/sysv/consts/prot.h"
 #include "libc/thread/tls.h"
 
@@ -12,13 +13,26 @@ OUTPUT_FORMAT("elf64-littleaarch64",
               "elf64-bigaarch64",
               "elf64-littleaarch64")
 
+/* code, constant data and variables each get their own segment, as in
+   ape.lds, so that constant data is neither writable nor executable. the
+   variables start at .eh_frame, which GNU ld makes writable here. with
+   PHDRS the linkers make no PT_TLS of their own, so it's listed too. */
+PHDRS {
+  Phdr PT_PHDR PHDRS;
+  Cod PT_LOAD FILEHDR PHDRS FLAGS(PF_X|PF_R);
+  Rom PT_LOAD FLAGS(PF_R);
+  Ram PT_LOAD FLAGS(PF_W|PF_R);
+  Tls PT_TLS  FLAGS(PF_R);
+  stack PT_GNU_STACK FLAGS(PF_W|PF_R);
+}
+
 SECTIONS {
 
   . = SEGMENT_START("text-segment", 0x000800000000);
   __executable_start = .;
   . += SIZEOF_HEADERS;
 
-  .interp            : { *(.interp) }
+  .interp            : { *(.interp) } :Cod
   .note.gnu.build-id : { *(.note.gnu.build-id) }
   .hash              : { *(.hash) }
   .gnu.hash          : { *(.gnu.hash) }
@@ -93,7 +107,7 @@ SECTIONS {
     *(.rodata .rodata.* .gnu.linkonce.r.*)
     *(.ubsan.types)
     *(.ubsan.data)
-  }
+  } :Rom
 
   .notice : {
     __notices = .;
@@ -135,7 +149,7 @@ SECTIONS {
     KEEP(*(.eh_frame))
     *(.eh_frame.*)
     __eh_frame_end = .;
-  }
+  } :Ram
 
   .gnu_extab : ONLY_IF_RW {
     *(.gnu_extab)
@@ -149,19 +163,22 @@ SECTIONS {
     *(.exception_ranges*)
   }
 
+  /* the read-only sections before this, such as .eh_frame, end ld.lld's
+     read-only segment: start the writable one on a page of its own */
+  . = ALIGN(CONSTANT(MAXPAGESIZE));
   .tdata : {
     _tdata_start = .;
     __tdata_start = .;
     *(.tdata .tdata.* .gnu.linkonce.td.*)
     _tdata_end = .;
-  }
+  } :Ram :Tls
 
   .tbss : {
     _tbss_start = .;
     *(.tbss .tbss.* .gnu.linkonce.tb.*)
     *(.tcommon)
     _tbss_end = .;
-  }
+  } :Ram :Tls
 
   .init_array : {
     __init_array_start = .;
@@ -171,7 +188,7 @@ SECTIONS {
     KEEP(*(.init_array))
     KEEP(*(.ctors))
     __init_array_end = .;
-  }
+  } :Ram
 
   .fini_array : {
     __fini_array_start = .;
