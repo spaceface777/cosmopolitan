@@ -77,7 +77,7 @@ APE_LOADER_FLAGS =				\
 	-fno-ident				\
 	-fno-gnu-unique				\
 	-c					\
-	 $(OUTPUT_OPTION)			\
+	$(OUTPUT_OPTION)			\
 	$<
 
 o/$(MODE)/ape/ape.elf: o/$(MODE)/ape/ape.elf.dbg
@@ -100,8 +100,47 @@ o/$(MODE)/ape/launch.o: ape/launch.S
 o/$(MODE)/ape/systemcall.o: ape/systemcall.S
 	@$(COMPILE) -AOBJECTIFY.S $(OBJECTIFY.S) $(OUTPUT_OPTION) -c $<
 
+# The APE loader for Windows on ARM64, a native ARM64 PE (ape-arm64.c).
+# ape-arm64.lds lays out the ELF like the PE image, whose headers and
+# imports are in ape-arm64-pe.S, and objcopy makes the PE. Non-PIC code
+# still only uses pc-relative addresses on AArch64; the PE needs that,
+# since it has no base relocations.
+APE_ARM64_FLAGS =				\
+	-DNDEBUG				\
+	-iquote.				\
+	-Wall					\
+	-Wextra					\
+	-fno-pie				\
+	-Os					\
+	-ffreestanding				\
+	-ffixed-x18				\
+	-mgeneral-regs-only			\
+	-fno-asynchronous-unwind-tables		\
+	-fno-stack-protector			\
+	-fno-ident				\
+	-fno-gnu-unique				\
+	-c					\
+	$(OUTPUT_OPTION)			\
+	$<
+
+o/$(MODE)/ape/ape-arm64.exe: o/$(MODE)/ape/ape-arm64.elf
+	@$(COMPILE) -AOBJCOPY -T$@ $(OBJCOPY) -O binary $< $@
+
+o/$(MODE)/ape/ape-arm64.elf:			\
+	ape/ape-arm64.lds			\
+	o/$(MODE)/ape/ape-arm64-pe.o		\
+	o/$(MODE)/ape/ape-arm64.o
+	@$(COMPILE) -ALINK.elf $(LD) -static -nostdlib --no-dynamic-linker \
+		-z norelro -z max-page-size=4096 -o $@ $(patsubst %.lds,-T %.lds,$^)
+
+o/$(MODE)/ape/ape-arm64.o: ape/ape-arm64.c
+	@$(COMPILE) -AOBJECTIFY.c $(CC) $(APE_ARM64_FLAGS)
+
+o/$(MODE)/ape/ape-arm64-pe.o: ape/ape-arm64-pe.S
+	@$(COMPILE) -AOBJECTIFY.S $(OBJECTIFY.S) $(OUTPUT_OPTION) -c $<
+
 .PHONY: o/$(MODE)/ape
-o/$(MODE)/ape: o/$(MODE)/ape/ape.elf
+o/$(MODE)/ape: o/$(MODE)/ape/ape.elf o/$(MODE)/ape/ape-arm64.exe
 
 else
 
@@ -143,11 +182,11 @@ APE_LOADER_FLAGS =				\
 	-fno-ident				\
 	-fno-gnu-unique				\
 	-c					\
-	 $(OUTPUT_OPTION)			\
+	$(OUTPUT_OPTION)			\
 	$<
 
 APE_SRCS_C = ape/loader.c
-APE_SRCS_S = $(filter-out ape/ape-universal.S,$(filter %.S,$(APE_FILES)))
+APE_SRCS_S = $(filter-out ape/ape-arm64-pe.S ape/ape-universal.S,$(filter %.S,$(APE_FILES)))
 APE_SRCS = $(APE_SRCS_C) $(APE_SRCS_S)
 APE_OBJS = $(APE_SRCS_S:%.S=o/$(MODE)/%.o)
 APE_CHECKS = $(APE_HDRS:%=o/%.ok)
