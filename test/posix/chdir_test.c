@@ -13,6 +13,7 @@
 // TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 // PERFORMANCE OF THIS SOFTWARE.
 
+#include <cosmo.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,9 @@ void test_getcwd_is_same_as_chdir(void) {
   char *cwdp = cwd;
   if (!strncmp(cwdp, "/private/", 9))
     cwdp += 8;
+  // windows spells out the drive of /tmp, as in /C/tmp
+  if (IsWindows() && cwdp[0] == '/' && cwdp[1] && cwdp[2] == '/')
+    cwdp += 2;
   if (strcmp(cwdp, root)) {
     printf("cwdp = %s\n", cwdp);
     printf("root = %s\n", root);
