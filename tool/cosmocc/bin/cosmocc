@@ -737,6 +737,7 @@ set -- \
   -l "$BIN/ape-x86_64.elf" \
   -l "$BIN/ape-aarch64.elf" \
   -M "$BIN/ape-m1.c" \
+  -W "$BIN/ape-arm64.exe" \
   -o "$OUTPUT" \
   $APELINKFLAGS \
   "$OUTPUT_X86_64" \

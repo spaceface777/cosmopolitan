@@ -163,6 +163,7 @@ $MAKE CONFIG_TARGET_ARCH= -j$NPROC m=$AMD64-tinylinux \
 
 $MAKE -j$NPROC m=$ARM64 \
   o/$ARM64/ape/ape.elf \
+  o/$ARM64/ape/ape-arm64.exe \
   o/$ARM64/ape/aarch64.lds \
   o/$ARM64/libc/crt/crt.o \
   o/$ARM64/libc/crt/crtfastmath.o \
@@ -402,6 +403,7 @@ cp -af tool/cosmocc/bin/* "$OUTDIR/bin/"
 cp -f o/$AMD64/ape/ape.elf "$OUTDIR/bin/ape-x86_64.elf"
 cp -f o/$AMD64/ape/ape.macho "$OUTDIR/bin/ape-x86_64.macho"
 cp -f o/$ARM64/ape/ape.elf "$OUTDIR/bin/ape-aarch64.elf"
+cp -f o/$ARM64/ape/ape-arm64.exe "$OUTDIR/bin/ape-arm64.exe"
 
 for x in assimilate march-native mktemper fixupobj zipcopy apelink pecheck mkdeps zipobj \
          ar chmod cocmd cp echo gzip objbincopy package rm touch mkdir compile sha256sum \
@@ -410,6 +412,7 @@ for x in assimilate march-native mktemper fixupobj zipcopy apelink pecheck mkdep
     -l o/$AMD64/ape/ape.elf \
     -l o/$ARM64/ape/ape.elf \
     -M ape/ape-m1.c \
+    -W o/$ARM64/ape/ape-arm64.exe \
     -o "$OUTDIR/bin/$x" \
     o/$AMD64/tool/build/$x.dbg \
     o/$ARM64/tool/build/$x.dbg
@@ -424,6 +427,7 @@ for x in make ctags; do
     -l o/$AMD64/ape/ape.elf \
     -l o/$ARM64/ape/ape.elf \
     -M ape/ape-m1.c \
+    -W o/$ARM64/ape/ape-arm64.exe \
     -o "$OUTDIR/bin/$x" \
     o/$AMD64/third_party/$x/$x.dbg \
     o/$ARM64/third_party/$x/$x.dbg
