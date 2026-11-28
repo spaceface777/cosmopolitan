@@ -11,8 +11,9 @@ CreateToolhelp32Snapshot:
 	mov	__imp_CreateToolhelp32Snapshot(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_CreateToolhelp32Snapshot
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	CreateToolhelp32Snapshot,globl
 	.previous

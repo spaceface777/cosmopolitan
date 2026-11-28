@@ -12,9 +12,11 @@ SetDefaultDllDirectories:
 	sub	$32,%rsp
 	call	*__imp_SetDefaultDllDirectories(%rip)
 	leave
-#elif defined(__aarch64__)
-	mov	x0,#0
-#endif
 	ret
+#elif defined(__aarch64__)
+	ldr	x16,=__imp_SetDefaultDllDirectories
+	ldr	x16,[x16]
+	br	x16
+#endif
 	.endfn	SetDefaultDllDirectories,globl
 	.previous
