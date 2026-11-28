@@ -192,15 +192,37 @@ XnuThreadMain(void *pthread,           // rdi
   __builtin_unreachable();
 }
 
+// whether this x86-64 program runs on apple silicon under rosetta. its
+// bsdthread_register() faults when it gets no registration data, and it
+// starts threads in a way of its own, which bsdthread_create() can't use.
+// since pthread_create() blocks every signal around clone(), the fault was
+// retried for ever: the program spun and ignored even sigterm. intel macs
+// answer 0, or have no such sysctl before macos 11, which had no rosetta 2
+static bool IsRosetta(void) {
+  static const char kName[] = "sysctl.proc_translated";
+  int name2oid[2] = {0, 3}, mib[12], translated = 0;
+  size_t miblen = sizeof(mib), len = sizeof(translated);
+  errno_t e = errno;
+  bool res = !sysctl(name2oid, 2, mib, &miblen, (void *)kName,
+                     sizeof(kName) - 1) &&
+             !sysctl(mib, miblen / sizeof(int), &translated, &len, 0, 0) &&
+             translated == 1;
+  errno = e;
+  return res;
+}
+
 static errno_t CloneXnu(int (*fn)(void *), char *stk, size_t stksz, void *arg,
                         void *tls, atomic_int *ptid, atomic_int *ctid) {
 
   // perform this weird mandatory system call once
-  static bool once;
+  static bool once, rosetta;
   if (!once) {
-    sys_bsdthread_register(XnuThreadThunk, 0, 0, 0, 0, 0, 0);
+    if (!(rosetta = IsRosetta()))
+      sys_bsdthread_register(XnuThreadThunk, 0, 0, 0, 0, 0, 0);
     once = true;
   }
+  if (rosetta)
+    return ENOTSUP;  // a clean failure, rather than a hang
 
   // setup stack for thread
   long sp;
