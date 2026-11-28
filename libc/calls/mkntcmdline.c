@@ -122,8 +122,13 @@ textwindows size_t __mkntcmdline(char16_t *cmdline, char *const argv[],
       if (x == '\\') {
         ++slashes;
       } else if (x == '"') {
-        APPEND(u'"');
-        APPEND(u'"');
+        // n backslashes and a quote become 2n+1 backslashes and the
+        // quote, which GetDosArgv() and every msvcrt read back as n
+        // backslashes and a quote. this wrote the backslashes after
+        // the quote, so that `\"` became `"\` in the child
+        for (s = 0; s < slashes * 2 + 1; ++s)
+          APPEND(u'\\');
+        slashes = 0;
         APPEND(u'"');
       } else {
         for (s = 0; s < slashes; ++s)
