@@ -42,4 +42,9 @@ textwindows dontinstrument void __bootstrap_tls(struct CosmoTib *tib,
   atomic_init(&tib->tib_ptid, tid);
   atomic_init(&tib->tib_ctid, tid);
   __set_tls_win32(tib);
+#ifdef __aarch64__
+  // the thread's code uses x28; only windows code reads the tls slot
+  register long x28 asm("x28") = (long)__adj_tls(tib);
+  asm volatile("" : "+r"(x28));
+#endif
 }
