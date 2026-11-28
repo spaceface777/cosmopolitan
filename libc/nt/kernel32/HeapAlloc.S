@@ -11,8 +11,9 @@ HeapAlloc:
 	mov	__imp_HeapAlloc(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_HeapAlloc
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	HeapAlloc,globl
 	.previous

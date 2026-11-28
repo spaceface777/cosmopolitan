@@ -11,8 +11,9 @@ NtCreateProfile:
 	mov	__imp_NtCreateProfile(%rip),%rax
 	jmp	__sysv2nt10
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_NtCreateProfile
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	NtCreateProfile,globl
 	.previous

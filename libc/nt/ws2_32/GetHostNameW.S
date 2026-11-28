@@ -11,8 +11,9 @@ GetHostName:
 	mov	__imp_GetHostNameW(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_GetHostNameW
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	GetHostName,globl
 	.previous
