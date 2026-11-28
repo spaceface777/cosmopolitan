@@ -2036,12 +2036,11 @@ int main(int argc, char *argv[]) {
       p = stpcpy(p, "MZqFpD='\n\n");
       p = FinishGeneratingDosHeader(p);
     } else {
-      if (support_vector & _HOSTMETAL) {
-        p = stpcpy(p, "jartsr='\n\n");
-        p = FinishGeneratingDosHeader(p);
-      } else {
-        p = stpcpy(p, "jartsr=\n");
-      }
+      // the quoted form, with the dos stub inside the quote, also without
+      // metal: the loaders and binfmt_misc only recognize "jartsr='", and
+      // the unquoted "jartsr=" made every linux+mac-only ape unloadable
+      p = stpcpy(p, "jartsr='\n\n");
+      p = FinishGeneratingDosHeader(p);
     }
     if (support_vector & _HOSTMETAL) {
       p = CopyMasterBootRecord(p);
