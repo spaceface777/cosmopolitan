@@ -1268,6 +1268,15 @@ static struct Elf64_Sym *GetElfSymbol(struct Input *in, const char *name) {
       return st + i;
     }
   }
+  // ld.lld makes hidden symbols local in an executable, as the elf spec
+  // says, such as crt.o's weak hidden _start and _apple; ld.bfd kept them
+  for (i = 1; i < sh->sh_info && i < n; ++i) {
+    if (st[i].st_name && ELF64_ST_TYPE(st[i].st_info) != STT_SECTION &&
+        ELF64_ST_TYPE(st[i].st_info) != STT_FILE &&
+        !strcmp(ss + st[i].st_name, name)) {
+      return st + i;
+    }
+  }
   return 0;
 }
 
