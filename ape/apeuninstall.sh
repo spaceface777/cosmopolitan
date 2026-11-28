@@ -69,3 +69,4 @@ for x in .ape \
      "${TMPDIR:-/tmp}/$x"
 done
 rm -f ~/.ape-1.12-x86_64 "${TMPDIR:-/tmp}/.ape-1.12-x86_64"
+rm -rf "${TMPDIR:-/tmp}/.ape-1.12.d"

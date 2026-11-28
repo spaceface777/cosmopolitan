@@ -2174,6 +2174,18 @@ int main(int argc, char *argv[]) {
     }
     p = stpcpy(p, "o=$(command -v \"$0\")\n");
 
+    // xnu names a process after the file that it executes, the loader,
+    // so first run the clone of the loader named after this program, if
+    // the loader made one when it ran this program before (ape-m1.c)
+    if (loaders.n) {
+      p = stpcpy(p, "t=\"${TMPDIR:-${HOME:-.}}/.ape-" APE_VERSION_STR "\"\n");
+      if (support_vector & _HOSTXNU) {
+        p = stpcpy(p, "[ x\"$1\" != x--assimilate ] && "
+                      "[ -x \"$t.d/${o##*/}\" ] && "
+                      "exec \"$t.d/${o##*/}\" \"$o\" \"$@\"\n");
+      }
+    }
+
     // run this program using the systemwide ape loader if it exists
     if (loaders.n) {
       p = stpcpy(p, "[ x\"$1\" != x--assimilate ] && ");
@@ -2185,8 +2197,7 @@ int main(int argc, char *argv[]) {
 
     // otherwise try to use the ad-hoc self-extracted loader, securely
     if (loaders.n) {
-      p = stpcpy(p, "t=\"${TMPDIR:-${HOME:-.}}/.ape-" APE_VERSION_STR "\"\n"
-                    "[ x\"$1\" != x--assimilate ] && "
+      p = stpcpy(p, "[ x\"$1\" != x--assimilate ] && "
                     "[ -x \"$t\" ] && "
                     "exec \"$t\" \"$o\" \"$@\"\n");
     }
