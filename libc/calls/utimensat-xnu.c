@@ -26,6 +26,7 @@
 #include "libc/sysv/errfuns.h"
 
 #define FSOPT_NOFOLLOW     1
+#define FSOPT_UTIMES_NULL  0x400  // private: only ask for write access
 #define ATTR_BIT_MAP_COUNT 5
 #define ATTR_CMN_MODTIME   0x0400
 #define ATTR_CMN_ACCTIME   0x1000
@@ -65,11 +66,17 @@ int sys_utimensat_xnu(int dirfd, const char *path, const struct timespec ts[2],
       {0, ATTR_CMN_ACCTIME},
   };
   int n = 0;
+  uint64_t opts = 0;
   struct timespec buf[2];
   struct timespec now = {0};
   struct attrlist al = {ATTR_BIT_MAP_COUNT};
   if (!ts || ts[0].tv_nsec == UTIME_NOW || ts[1].tv_nsec == UTIME_NOW)
     now = timespec_real();
+  // anyone who may write a file may set both its times to now, whereas
+  // other times need its owner. that's how utimes(path, 0) works too,
+  // and apple's libc passes this option for it
+  if (!ts || (ts[0].tv_nsec == UTIME_NOW && ts[1].tv_nsec == UTIME_NOW))
+    opts |= FSOPT_UTIMES_NULL;
   // changing timestamps should update ctime too, but the kernel doesn't
   // do that if only atime is being set, so explicitly preserve mtime
   struct timespec ts2[2];
@@ -102,8 +109,9 @@ int sys_utimensat_xnu(int dirfd, const char *path, const struct timespec ts[2],
   }
   size_t size = n * sizeof(*buf);
   if (!path)
-    return sys_fsetattrlist(dirfd, &al, buf, size, 0);
-  uint64_t opts = (flags & AT_SYMLINK_NOFOLLOW) ? FSOPT_NOFOLLOW : 0;
+    return sys_fsetattrlist(dirfd, &al, buf, size, opts);
+  if (flags & AT_SYMLINK_NOFOLLOW)
+    opts |= FSOPT_NOFOLLOW;
   // setattrlistat() wasn't introduced until macos 10.13
   if (dirfd == AT_FDCWD)
     return sys_setattrlist(path, &al, buf, size, opts);

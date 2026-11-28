@@ -131,6 +131,15 @@ TEST(utimensat, testDirfd) {
   EXPECT_EQ(827727928, st.st_mtim.tv_sec);
 }
 
+TEST(utimensat, testNowOnlyNeedsWriteAccess) {
+  if (!IsXnu())
+    return;
+  // root owns this, and anyone may write it
+  struct timespec now[2] = {{0, UTIME_NOW}, {0, UTIME_NOW}};
+  EXPECT_SYS(0, 0, utimensat(AT_FDCWD, "/dev/null", 0, 0));
+  EXPECT_SYS(0, 0, utimensat(AT_FDCWD, "/dev/null", now, 0));
+}
+
 TEST(utimensat, testBadNanos) {
   if (IsWindows())
     return;
