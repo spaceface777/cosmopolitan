@@ -29,9 +29,27 @@ TEST(GetDosEnviron, testOneVariable) {
   char16_t *env = memcpy(calloc(1, sizeof(kEnv)), kEnv, sizeof(kEnv));
   char **envp = calloc(1, max * sizeof(char *));
   EXPECT_EQ(1, GetDosEnviron(env, block, size, envp, max));
-  EXPECT_STREQ("A=Und wird die Welt auch in Flammen stehen", envp[0]);
+  EXPECT_STREQ("a=Und wird die Welt auch in Flammen stehen", envp[0]);
   EXPECT_EQ(NULL, envp[1]);
-  ASSERT_BINEQ(u"A=Und wird die Welt auch in Flammen stehen  ", block);
+  ASSERT_BINEQ(u"a=Und wird die Welt auch in Flammen stehen  ", block);
+  free(envp);
+  free(env);
+  free(block);
+#undef kEnv
+}
+
+TEST(GetDosEnviron, testNamesWindowsSpellsOtherwise_areUpperCased) {
+#define kEnv u"Path=x\0windir=y\0Pathology=z\0"
+  size_t max = 4;
+  size_t size = 1024;
+  char *block = calloc(1, size);
+  char16_t *env = memcpy(calloc(1, sizeof(kEnv)), kEnv, sizeof(kEnv));
+  char **envp = calloc(1, max * sizeof(char *));
+  EXPECT_EQ(3, GetDosEnviron(env, block, size, envp, max));
+  EXPECT_STREQ("PATH=x", envp[0]);
+  EXPECT_STREQ("WINDIR=y", envp[1]);
+  EXPECT_STREQ("Pathology=z", envp[2]);
+  EXPECT_EQ(NULL, envp[3]);
   free(envp);
   free(env);
   free(block);
