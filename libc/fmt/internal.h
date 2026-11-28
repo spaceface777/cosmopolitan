@@ -5,10 +5,10 @@
 #include "libc/nt/thunk/msabi.h"
 #include "libc/str/str.h"
 
-#define CONSUME_SPACES(t, s, c) \
-  if (endptr)                   \
-    *endptr = (t *)(s);         \
-  while (c == ' ' || c == '\t') \
+#define CONSUME_SPACES(t, s, c)                \
+  if (endptr)                                  \
+    *endptr = (t *)(s);                        \
+  while (c == ' ' || (c >= '\t' && c <= '\r')) \
   c = *++s
 
 #define GET_SIGN(s, c, d)   \
