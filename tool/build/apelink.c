@@ -1799,9 +1799,10 @@ static char *CopyMasterBootRecord(char *p) {
 }
 
 static bool IsElfCarryingZipAssets(struct Input *in) {
-  return !!FindElfSectionByName(in->elf, in->size,
-                                GetElfSectionNameStringTable(in->elf, in->size),
-                                ".zip");
+  Elf64_Shdr *zip =
+      FindElfSectionByName(in->elf, in->size,
+                           GetElfSectionNameStringTable(in->elf, in->size), ".zip");
+  return zip && zip->sh_size;
 }
 
 static bool IsZipFileNamed(unsigned char *lfile, const char *name) {
