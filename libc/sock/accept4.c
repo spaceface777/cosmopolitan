@@ -55,7 +55,7 @@
 int accept4(int fd, struct sockaddr *opt_out_addr, uint32_t *opt_inout_addrsize,
             int flags) {
   int rc;
-  struct sockaddr_storage ss = {0};
+  struct sockaddr_storage ss = {};  // the whole union (connect-nt.c)
   BEGIN_CANCELATION_POINT;
 
   if (__isfdkind(fd, kFdZip)) {
