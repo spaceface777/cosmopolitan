@@ -54,8 +54,6 @@ TEST(munmap, test) {
 }
 
 TEST(munmap, carveMemory) {
-  if (IsWindows())
-    return;  // needs carving
   char *p;
   int count = __maps.count;
   ASSERT_NE(MAP_FAILED,
@@ -87,8 +85,6 @@ TEST(munmap, carveMemory) {
 }
 
 TEST(munmap, punchHoleInMemory) {
-  if (IsWindows())
-    return;  // needs carving
   char *p;
   int count = __maps.count;
   ASSERT_NE(MAP_FAILED,
@@ -154,8 +150,6 @@ TEST(munmap, fillHoleInMemory) {
 }
 
 TEST(munmap, memoryHasHole) {
-  if (IsWindows())
-    return;  // needs carving
   char *p;
   ASSERT_NE(MAP_FAILED, (p = mmap(0, gransz * 3, PROT_READ | PROT_WRITE,
                                   MAP_ANONYMOUS | MAP_PRIVATE, -1, 0)));
@@ -170,8 +164,6 @@ TEST(munmap, memoryHasHole) {
 }
 
 TEST(munmap, blanketFree) {
-  if (IsWindows())
-    return;  // needs carving
   char *p;
   ASSERT_NE(MAP_FAILED, (p = mmap(0, gransz * 3, PROT_READ | PROT_WRITE,
                                   MAP_ANONYMOUS | MAP_PRIVATE, -1, 0)));
@@ -190,8 +182,6 @@ TEST(munmap, blanketFree) {
 }
 
 TEST(munmap, trimLeft) {
-  if (IsWindows())
-    return;  // needs carving
   char *p;
   ASSERT_NE(MAP_FAILED, (p = mmap(0, gransz * 2, PROT_READ | PROT_WRITE,
                                   MAP_ANONYMOUS | MAP_PRIVATE, -1, 0)));
@@ -206,8 +196,6 @@ TEST(munmap, trimLeft) {
 }
 
 TEST(munmap, trimRight) {
-  if (IsWindows())
-    return;  // needs carving
   char *p;
   ASSERT_NE(MAP_FAILED, (p = mmap(0, gransz * 2, PROT_READ | PROT_WRITE,
                                   MAP_ANONYMOUS | MAP_PRIVATE, -1, 0)));

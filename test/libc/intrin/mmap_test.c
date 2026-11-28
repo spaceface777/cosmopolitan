@@ -165,8 +165,6 @@ TEST(mmap, anon_r_fork_to_rw) {
 TEST(mmap, hint) {
   char *p;
 
-  if (IsWindows())
-    return;  // needs carving
 
   // obtain four pages
   ASSERT_NE(MAP_FAILED, (p = mmap(__maps_randaddr(), pagesz * 4, PROT_READ,
@@ -203,30 +201,57 @@ TEST(mprotect, punchHoleAndFillHole) {
   char *p;
   int count = __maps.count;
 
-  if (IsWindows())
-    return;  // needs carving
 
   // obtain memory
   ASSERT_NE(MAP_FAILED,
             (p = mmap(__maps_randaddr(), gransz * 3, PROT_READ | PROT_WRITE,
                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)));
-  ASSERT_EQ((count += IsWindows() ? 3 : 1), __maps.count);
+  ASSERT_EQ((count += 1), __maps.count);
 
   // if munmap punches a hole...
   // the number of mappings may increase
   // this is why it's possible for munmap() to ENOMEM lool
   EXPECT_SYS(0, 0, munmap(p + gransz, gransz));
-  ASSERT_EQ((count += IsWindows() ? -1 : +1), __maps.count);
+  ASSERT_EQ((count += 1), __maps.count);
 
   // now if we fill that hole
   // the memory manager will coalesce the mappings
-  ASSERT_NE(MAP_FAILED,
-            (p = mmap(p + gransz, gransz, PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0)));
+  // except on windows, where each one is a win32 allocation
+  ASSERT_EQ(p + gransz, mmap(p + gransz, gransz, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0));
   ASSERT_EQ((count += IsWindows() ? +1 : -1), __maps.count);
 
   // clean up
   EXPECT_SYS(0, 0, munmap(p, gransz * 3));
+}
+
+// what tool/build/lib/elfwriter.c does to grow the file that it writes:
+// map the next part of the file after its views, from its own address.
+// on windows a view crosses the end of the reservation for the first
+TEST(mmap, sharedFile_growsWithAdjacentViews) {
+  int fd;
+  char buf[1];
+  char *p = __maps_randaddr();
+  size_t g = getgransize(), mapsize = g, greed;
+  ASSERT_NE(-1, (fd = open("grow", O_CREAT | O_TRUNC | O_RDWR, 0644)));
+  ASSERT_SYS(0, 0, ftruncate(fd, g));
+  ASSERT_EQ(p, mmap(p, g, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd,
+                    0));
+  p[0] = 'a';
+  while (mapsize < 1024 * 1024) {
+    greed = ROUNDUP(mapsize + (mapsize >> 1), g);
+    ASSERT_SYS(0, 0, ftruncate(fd, greed));
+    ASSERT_EQ(p + mapsize, mmap(p + mapsize, greed - mapsize,
+                                PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED,
+                                fd, mapsize));
+    p[greed - 1] = 'b';
+    mapsize = greed;
+  }
+  ASSERT_EQ('a', p[0]);
+  ASSERT_SYS(0, 0, munmap(p, mapsize));
+  ASSERT_SYS(0, 1, pread(fd, buf, 1, mapsize - 1));
+  ASSERT_EQ('b', buf[0]);
+  ASSERT_SYS(0, 0, close(fd));
 }
 
 TEST(mmap, smallerThanPage_mapsRemainder) {
@@ -292,6 +317,52 @@ TEST(mmap, fileOffset) {
             (map = mmap(NULL, gransz, PROT_READ, MAP_PRIVATE, fd, gransz)));
   EXPECT_EQ(0, memcmp(map, "there", 5), "%#.*s", 5, map);
   EXPECT_NE(-1, munmap(map, gransz));
+  EXPECT_NE(-1, close(fd));
+}
+
+// posix lets file offsets be aligned on the page size, which on windows
+// is smaller than the granularity at which the system can map files
+TEST(mmap, fileOffset_pageAligned) {
+  int fd;
+  char *map, buf[6];
+  ASSERT_NE(-1, (fd = open("foo", O_CREAT | O_RDWR, 0644)));
+  EXPECT_NE(-1, ftruncate(fd, pagesz * 2 + 5));
+  EXPECT_NE(-1, pwrite(fd, "hello", 5, pagesz * 0));
+  EXPECT_NE(-1, pwrite(fd, "there", 5, pagesz * 1));
+  EXPECT_NE(-1, pwrite(fd, "world", 5, pagesz * 2));
+  EXPECT_NE(-1, fdatasync(fd));
+  ASSERT_SYS(EINVAL, MAP_FAILED,
+             mmap(NULL, pagesz, PROT_READ, MAP_PRIVATE, fd, pagesz - 1));
+  if (pagesz < gransz)
+    ASSERT_SYS(EINVAL, MAP_FAILED,
+               mmap(NULL, pagesz, PROT_READ, MAP_SHARED, fd, pagesz));
+  // mapping extends past the end of file, where memory must be zero
+  ASSERT_NE(MAP_FAILED, (map = mmap(NULL, pagesz * 2, PROT_READ | PROT_WRITE,
+                                    MAP_PRIVATE, fd, pagesz)));
+  EXPECT_EQ(0, (uintptr_t)map & (gransz - 1));
+  EXPECT_EQ(0, memcmp(map, "there", 5), "%#.*s", 5, map);
+  EXPECT_EQ(0, memcmp(map + pagesz, "world", 5), "%#.*s", 5, map + pagesz);
+  EXPECT_EQ(0, map[5]);
+  EXPECT_EQ(0, map[pagesz + 5]);
+  EXPECT_EQ(0, map[pagesz * 2 - 1]);
+  // writes are private
+  map[0] = 'T';
+  EXPECT_EQ(5, pread(fd, buf, 5, pagesz));
+  EXPECT_EQ(0, memcmp(buf, "there", 5), "%#.*s", 5, buf);
+  // mapping is inherited across fork
+  SPAWN(fork);
+  EXPECT_EQ(0, memcmp(map, "There", 5), "%#.*s", 5, map);
+  EXPECT_EQ(0, memcmp(map + pagesz, "world", 5), "%#.*s", 5, map + pagesz);
+  EXITS(0);
+  // protection may be changed and the mapping may be removed
+  EXPECT_SYS(0, 0, mprotect(map, pagesz * 2, PROT_READ));
+  EXPECT_EQ(0, memcmp(map, "There", 5), "%#.*s", 5, map);
+  EXPECT_SYS(0, 0, munmap(map, pagesz * 2));
+  // read-only mappings work too
+  ASSERT_NE(MAP_FAILED,
+            (map = mmap(NULL, 5, PROT_READ, MAP_PRIVATE, fd, pagesz * 2)));
+  EXPECT_EQ(0, memcmp(map, "world", 5), "%#.*s", 5, map);
+  EXPECT_SYS(0, 0, munmap(map, 5));
   EXPECT_NE(-1, close(fd));
 }
 
@@ -389,149 +460,157 @@ TEST(mmap, windows) {
   int count = __maps.count;
   char *base = __maps_randaddr();
 
+  // mmap() puts memory in placeholders, which win32 manages in pages
+  ASSERT_EQ(pagesz, gransz);
+
   ASSERT_EQ(base, mmap(base, pagesz * 3, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
   ASSERT_EQ((count += 1), __maps.count);
-
-  // isn't granularity aligned
-  ASSERT_SYS(EINVAL, -1, munmap(base + pagesz, pagesz));
-
-  // doesn't overlap any maps
-  ASSERT_SYS(0, 0, munmap(base + gransz, pagesz));
-  ASSERT_EQ(count, __maps.count);
+  base[0] = 1;
+  base[pagesz * 2] = 3;
 
   // doesn't overlap any maps
-  ASSERT_SYS(0, 0, munmap(base - gransz, gransz));
+  ASSERT_SYS(0, 0, munmap(base + pagesz * 3, pagesz));
+  ASSERT_SYS(0, 0, munmap(base - 65536, 65536));
   ASSERT_EQ(count, __maps.count);
 
-  // partially overlaps map
-  ASSERT_SYS(ENOTSUP, -1, munmap(base, pagesz));
-  ASSERT_EQ(count, __maps.count);
-
-  // envelops map
-  ASSERT_SYS(0, 0, munmap(base - gransz, gransz + pagesz * 4));
-  ASSERT_EQ((count -= 1), __maps.count);
-
-  // win32 actually unmapped map
-  ASSERT_EQ(base, mmap(base, pagesz * 3, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+  // punches hole in map
+  ASSERT_SYS(0, 0, munmap(base + pagesz, pagesz));
   ASSERT_EQ((count += 1), __maps.count);
+  EXPECT_TRUE(testlib_memoryexists(base));
+  EXPECT_FALSE(testlib_memoryexists(base + pagesz));
+  EXPECT_TRUE(testlib_memoryexists(base + pagesz * 2));
+  EXPECT_EQ(1, base[0]);
+  EXPECT_EQ(3, base[pagesz * 2]);
 
-  // change status of middle page results in three fragments
-  ASSERT_SYS(0, 0, mprotect(base + pagesz, pagesz, PROT_NONE));
-  ASSERT_EQ((count += 2), __maps.count);
+  // win32 really freed the hole
+  ASSERT_EQ(base + pagesz,
+            mmap(base + pagesz, pagesz, PROT_READ | PROT_WRITE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0));
+  ASSERT_EQ((count += 1), __maps.count);
+  EXPECT_EQ(0, base[pagesz]);
 
-  // change status back (todo: should reunite fragments)
-  ASSERT_SYS(0, 0, mprotect(base + pagesz, pagesz, PROT_READ | PROT_WRITE));
+  // shaves off both sides
+  ASSERT_SYS(0, 0, munmap(base, pagesz * 2));
+  ASSERT_EQ((count -= 2), __maps.count);
+  EXPECT_EQ(3, base[pagesz * 2]);
+
+  // replaces the rest
+  ASSERT_EQ(base, mmap(base, pagesz * 3, PROT_READ,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0));
   ASSERT_EQ(count, __maps.count);
+  EXPECT_EQ(0, base[pagesz * 2]);
 
   // clean up
   ASSERT_SYS(0, 0, munmap(base, pagesz * 3));
-  ASSERT_EQ((count -= 3), __maps.count);
-}
-
-TEST(mmap, windows_partial_overlap_enotsup) {
-  if (!IsWindows())
-    return;
-  int count = __maps.count;
-  char *base = __maps_randaddr();
-
-  ASSERT_EQ(base, mmap(base, gransz * 3, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  ASSERT_EQ((count += 1), __maps.count);
-
-  // partially overlaps on left
-  ASSERT_SYS(ENOTSUP, -1, munmap(base - gransz, gransz * 2));
-  ASSERT_SYS(ENOTSUP, -1, munmap(base, gransz * 2));
-  ASSERT_EQ(count, __maps.count);
-
-  // partially overlaps the middle
-  ASSERT_SYS(ENOTSUP, -1, munmap(base + gransz * 1, gransz));
-  ASSERT_SYS(ENOTSUP, -1, munmap(base + gransz * 1, gransz * 2));
-  ASSERT_EQ(count, __maps.count);
-
-  // partially overlaps on right
-  ASSERT_SYS(ENOTSUP, -1, munmap(base + gransz * 2, gransz * 2));
-  ASSERT_EQ(count, __maps.count);
-
-  // doesn't overlap any maps
-  ASSERT_SYS(0, 0, munmap(base - gransz, gransz));
-  ASSERT_SYS(0, 0, munmap(base + gransz * 3, gransz));
-  ASSERT_EQ(count, __maps.count);
-
-  // unmap envelops
-  ASSERT_SYS(0, 0, munmap(base - gransz, gransz * 4));
-  ASSERT_EQ((count -= 1), __maps.count);
-
-  // win32 actually removed the memory
-  ASSERT_EQ(base, mmap(base, gransz * 3, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  ASSERT_EQ((count += 1), __maps.count);
-
-  // clean up
-  ASSERT_SYS(0, 0, munmap(base, gransz * 3));
   ASSERT_EQ((count -= 1), __maps.count);
 }
 
-TEST(munmap, windows_not_all_fragments_included_enotsup) {
-  if (!IsWindows())
-    return;
-  int count = __maps.count;
-  char *base = __maps_randaddr();
+TEST(munmap, fragments) {
+  int count;
+  char *base;
+  // with a page unmapped on each side, so it can't merge with a neighbor
+  ASSERT_NE(MAP_FAILED, (base = mmap(0, pagesz * 8, PROT_READ | PROT_WRITE,
+                                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)));
+  ASSERT_SYS(0, 0, munmap(base, pagesz));
+  ASSERT_SYS(0, 0, munmap(base + pagesz * 7, pagesz));
+  base += pagesz;
+  count = __maps.count;
+  for (int i = 0; i < 6; ++i)
+    base[pagesz * i] = 'a' + i;
 
-  ASSERT_EQ(base, mmap(base, gransz * 3, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  ASSERT_EQ((count += 1), __maps.count);
-
-  // win32 memory actually exists
-  ASSERT_SYS(EEXIST, MAP_FAILED,
-             mmap(base, gransz * 3, PROT_READ | PROT_WRITE,
-                  MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  ASSERT_SYS(EEXIST, MAP_FAILED,
-             mmap(base + gransz * 0, gransz, PROT_READ | PROT_WRITE,
-                  MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  ASSERT_SYS(EEXIST, MAP_FAILED,
-             mmap(base + gransz * 1, gransz, PROT_READ | PROT_WRITE,
-                  MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  ASSERT_SYS(EEXIST, MAP_FAILED,
-             mmap(base + gransz * 2, gransz, PROT_READ | PROT_WRITE,
-                  MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-
-  // change status of middle page results in three fragments
-  ASSERT_SYS(0, 0, mprotect(base + gransz, gransz, PROT_NONE));
+  // change status of middle pages results in three fragments
+  ASSERT_SYS(0, 0, mprotect(base + pagesz * 2, pagesz * 2, PROT_READ));
   ASSERT_EQ((count += 2), __maps.count);
 
-  // partially overlaps on left
-  ASSERT_SYS(ENOTSUP, -1, munmap(base - gransz, gransz * 2));
-  ASSERT_SYS(ENOTSUP, -1, munmap(base, gransz * 2));
+  // unmap across fragments
+  ASSERT_SYS(0, 0, munmap(base + pagesz, pagesz * 2));
   ASSERT_EQ(count, __maps.count);
-
-  // partially overlaps the middle
-  ASSERT_SYS(ENOTSUP, -1, munmap(base + gransz * 1, gransz));
-  ASSERT_SYS(ENOTSUP, -1, munmap(base + gransz * 1, gransz * 2));
-  ASSERT_EQ(count, __maps.count);
-
-  // partially overlaps on right
-  ASSERT_SYS(ENOTSUP, -1, munmap(base + gransz * 2, gransz * 2));
-  ASSERT_EQ(count, __maps.count);
-
-  // doesn't overlap any maps
-  ASSERT_SYS(0, 0, munmap(base - gransz, gransz));
-  ASSERT_SYS(0, 0, munmap(base + gransz * 3, gransz));
-  ASSERT_EQ(count, __maps.count);
-
-  // unmap envelops
-  ASSERT_SYS(0, 0, munmap(base - gransz, gransz * 4));
-  ASSERT_EQ((count -= 3), __maps.count);
-
-  // win32 actually removed the memory
-  ASSERT_EQ(base, mmap(base, gransz * 3, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  ASSERT_EQ((count += 1), __maps.count);
+  EXPECT_EQ('a', base[0]);
+  EXPECT_FALSE(testlib_memoryexists(base + pagesz));
+  EXPECT_FALSE(testlib_memoryexists(base + pagesz * 2));
+  EXPECT_EQ('d', base[pagesz * 3]);
+  EXPECT_EQ('e', base[pagesz * 4]);
+  base[pagesz * 4] = 'E';
 
   // clean up
-  ASSERT_SYS(0, 0, munmap(base, gransz * 3));
-  ASSERT_EQ((count -= 1), __maps.count);
+  ASSERT_SYS(0, 0, munmap(base, pagesz * 6));
+  ASSERT_EQ((count -= 3), __maps.count);
+}
+
+// views of sections can only be unmapped whole on win32, so munmap()
+// has to map what remains of them again
+TEST(munmap, sharedRemnantsStayShared) {
+  char *p;
+  ASSERT_NE(MAP_FAILED, (p = mmap(0, pagesz * 4, PROT_READ | PROT_WRITE,
+                                  MAP_SHARED | MAP_ANONYMOUS, -1, 0)));
+  for (int i = 0; i < 4; ++i)
+    p[pagesz * i] = 'a' + i;
+  ASSERT_SYS(0, 0, mprotect(p + pagesz * 2, pagesz, PROT_READ));
+  ASSERT_SYS(0, 0, munmap(p + pagesz, pagesz));
+  EXPECT_EQ('a', p[0]);
+  EXPECT_FALSE(testlib_memoryexists(p + pagesz));
+  EXPECT_EQ('c', p[pagesz * 2]);
+  EXPECT_EQ('d', p[pagesz * 3]);
+  SPAWN(fork);
+  p[0] = 'A';
+  p[pagesz * 3] = 'D';
+  EXITS(0);
+  EXPECT_EQ('A', p[0]);
+  EXPECT_EQ('D', p[pagesz * 3]);
+  ASSERT_SYS(0, 0, munmap(p, pagesz));
+  EXPECT_EQ('D', p[pagesz * 3]);
+  ASSERT_SYS(0, 0, munmap(p, pagesz * 4));
+}
+
+TEST(munmap, privateFileRemnantsKeepWrites) {
+  int fd;
+  char *p, c;
+  ASSERT_NE(-1, (fd = open("foo", O_CREAT | O_RDWR, 0644)));
+  ASSERT_NE(-1, ftruncate(fd, pagesz * 3));
+  for (int i = 0; i < 3; ++i)
+    ASSERT_EQ(1, pwrite(fd, "abc" + i, 1, pagesz * i));
+  // a mapping that was never writable can be mapped again from the file
+  ASSERT_NE(MAP_FAILED,
+            (p = mmap(0, pagesz * 3, PROT_READ, MAP_PRIVATE, fd, 0)));
+  ASSERT_SYS(0, 0, munmap(p + pagesz, pagesz));
+  EXPECT_EQ('a', p[0]);
+  EXPECT_EQ('c', p[pagesz * 2]);
+  ASSERT_SYS(0, 0, munmap(p, pagesz * 3));
+  // pages that were written must survive
+  ASSERT_NE(MAP_FAILED, (p = mmap(0, pagesz * 3, PROT_READ | PROT_WRITE,
+                                  MAP_PRIVATE, fd, 0)));
+  p[0] = 'A';
+  ASSERT_SYS(0, 0, mprotect(p, pagesz * 3, PROT_READ));
+  ASSERT_SYS(0, 0, munmap(p + pagesz, pagesz));
+  EXPECT_EQ('A', p[0]);
+  EXPECT_EQ('c', p[pagesz * 2]);
+  ASSERT_EQ(1, pread(fd, &c, 1, 0));
+  EXPECT_EQ('a', c);
+  SPAWN(fork);
+  EXPECT_EQ('A', p[0]);
+  EXPECT_EQ('c', p[pagesz * 2]);
+  EXITS(0);
+  ASSERT_SYS(0, 0, munmap(p, pagesz * 3));
+  ASSERT_SYS(0, 0, close(fd));
+}
+
+TEST(mmap, fixedOverPartsOfSharedAndPrivate) {
+  char *p;
+  ASSERT_NE(MAP_FAILED, (p = mmap(0, pagesz * 8, PROT_READ | PROT_WRITE,
+                                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)));
+  ASSERT_EQ(p, mmap(p, pagesz * 4, PROT_READ | PROT_WRITE,
+                    MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0));
+  p[pagesz * 0] = 1;
+  p[pagesz * 7] = 7;
+  ASSERT_EQ(p + pagesz * 2,
+            mmap(p + pagesz * 2, pagesz * 4, PROT_READ,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0));
+  EXPECT_EQ(1, p[pagesz * 0]);
+  EXPECT_EQ(0, p[pagesz * 3]);
+  EXPECT_EQ(0, p[pagesz * 4]);
+  EXPECT_EQ(7, p[pagesz * 7]);
+  ASSERT_SYS(0, 0, munmap(p, pagesz * 8));
 }
 
 TEST(mmap, windows_private_memory_fork_uses_virtualfree) {
