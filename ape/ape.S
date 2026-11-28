@@ -606,29 +606,37 @@ apesh:	.ascii	"\n@\n#'\"\n"			// sixth edition shebang
 	.ascii	      "exec ape \"$o\" \"$@\"\n"
 #ifdef APE_LOADER
 //	There is no system-wide APE loader, but there is one
-//	embedded inside the APE. So if the system is not MacOs,
-//	extract the loader into a temp folder, and use it to
-//	load the APE without modifying it.
+//	embedded inside the APE. So extract the loader into a
+//	temp folder, and use it to load the APE without changing
+//	it. MacOs shares that path among all CPUs, so there it's
+//	a universal Mach-O (ape-universal.S), which every APE can
+//	use: Rosetta runs its x86-64 slice when it translates us,
+//	and Apple Silicon its arm64 one in a native APE program.
+#if SupportsXnu() && !defined(APE_LOADER_MACHO)
+#error "APE_LOADER needs APE_LOADER_MACHO, the universal macOS loader"
+#endif
 	.ascii	  "[ x\"$1\" != x--assimilate ] && {\n"
 	.ascii	    "t=\"${TMPDIR:-${HOME:-.}}/.ape-"
 	.ascii	     APE_VERSION_STR
 	.ascii	     "\"\n"
 	.ascii	    "[ -x \"$t\" ] || {\n"
 	.ascii	      "/bin/mkdir -p \"${t%/*}\" &&\n"
-	.ascii	      "/bin/dd if=\"$o\" of=\"$t.$$\" skip="
-	.shstub	        ape_loader_dd_skip,2
-	.ascii	        " count="
-	.shstub	        ape_loader_dd_count,2
-	.ascii	        " bs=64 2>/dev/null\n"
 #if SupportsXnu()
-	.ascii	      "[ -d /Applications ] && "
-	.ascii	        "/bin/dd if=\"$t.$$\""
-	.ascii	          " of=\"$t.$$\""
-	.ascii	          " skip=5"
-	.ascii	          " count=8"
-	.ascii	          " bs=64"
-	.ascii	          " conv=notrunc"
-	.ascii	          " 2>/dev/null\n"
+	.ascii	      "if [ -d /Applications ]; then\n"
+	.ascii	        "/bin/dd if=\"$o\" skip="
+	.shstub	          ape_loader_macho_dd_skip,2
+	.ascii	          " count="
+	.shstub	          ape_loader_macho_dd_count,2
+	.ascii	          " bs=1 2>/dev/null | /usr/bin/gzip -dc >\"$t.$$\"\n"
+	.ascii	      "else\n"
+#endif /* SupportsXnu() */
+	.ascii	        "/bin/dd if=\"$o\" of=\"$t.$$\" skip="
+	.shstub	          ape_loader_dd_skip,2
+	.ascii	          " count="
+	.shstub	          ape_loader_dd_count,2
+	.ascii	          " bs=64 2>/dev/null\n"
+#if SupportsXnu()
+	.ascii	      "fi\n"
 #endif /* SupportsXnu() */
 	.ascii	      "/bin/chmod 755 \"$t.$$\"\n"
 	.ascii	      "/bin/mv -f \"$t.$$\" \"$t\"\n"
@@ -713,6 +721,13 @@ ape_loader:
 ape_loader_end:
 	nop
 	.endobj	ape_loader_end,globl
+#ifdef APE_LOADER_MACHO
+ape_loader_macho:
+	.incbin	APE_LOADER_MACHO
+	.endobj	ape_loader_macho,globl
+ape_loader_macho_end:
+	.endobj	ape_loader_macho_end,globl
+#endif /* APE_LOADER_MACHO */
         .previous
 #endif /* APE_LOADER */
 #endif /* APE_IS_SHELL_SCRIPT */
