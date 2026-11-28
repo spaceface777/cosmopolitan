@@ -113,7 +113,7 @@ struct AddrSize __get_main_stack(void) {
     if (vdso > start && vdso < top) {
       top = vdso;
     } else if (vdso < start && vdso >= bot) {
-      bot += vdso + pagesz * 2;
+      bot = vdso + pagesz * 2;
     }
   }
   return (struct AddrSize){(char *)bot, top - bot};
