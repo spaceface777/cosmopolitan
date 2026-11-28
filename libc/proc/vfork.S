@@ -100,6 +100,29 @@ vfork:
 
 #elif defined(__aarch64__)
 
+#if SupportsWindows()
+//	sys_vfork_nt(jb) returns through sys_vfork_nt_longjmp(jb, rc),
+//	once now and again when the child calls execve() or _exit()
+	adrp	x8,__hostos
+	ldr	w8,[x8,#:lo12:__hostos]
+	tbz	w8,2,0f			// bit 2 is windows
+	sub	sp,sp,#176		// jmp_buf, see vforkjmp.S
+	mov	x0,sp
+	add	x1,sp,#176		// our caller's sp
+	stp	x1,x19,[x0]
+	stp	x20,x21,[x0,16]
+	stp	x22,x23,[x0,32]
+	stp	x24,x25,[x0,48]
+	stp	x26,x27,[x0,64]
+	stp	x29,x30,[x0,80]
+	stp	d8,d9,[x0,96]
+	stp	d10,d11,[x0,112]
+	stp	d12,d13,[x0,128]
+	stp	d14,d15,[x0,144]
+	bl	sys_vfork_nt
+0:
+#endif
+
 	stp	x29,x30,[sp,-16]!
 	bl	__has_vfork
 	ldp	x29,x30,[sp],16
