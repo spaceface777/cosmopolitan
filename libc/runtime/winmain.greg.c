@@ -319,7 +319,8 @@ abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
   struct NtSystemInfo si;
   __imp_GetSystemInfo(&si);
   __pagesize = si.dwPageSize;
-  __gransize = si.dwAllocationGranularity;
+  // mmap() places memory in placeholders, which are page granular
+  __gransize = si.dwPageSize;
   __imp_AddVectoredExceptionHandler(true, (void *)OnEarlyWinCrash);
   if (_weaken(sys_clock_nanosleep_nt_init))
     _weaken(sys_clock_nanosleep_nt_init)();

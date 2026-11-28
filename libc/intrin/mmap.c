@@ -45,13 +45,16 @@
 #include "libc/nt/enum/memflags.h"
 #include "libc/nt/enum/pageflags.h"
 #include "libc/nt/errors.h"
+#include "libc/nt/files.h"
 #include "libc/nt/memory.h"
 #include "libc/nt/runtime.h"
+#include "libc/nt/struct/byhandlefileinformation.h"
 #include "libc/runtime/runtime.h"
 #include "libc/runtime/syslib.internal.h"
 #include "libc/runtime/zipos.internal.h"
 #include "libc/stdckdint.h"
 #include "libc/stdio/sysparam.h"
+#include "libc/str/str.h"
 #include "libc/sysv/consts/map.h"
 #include "libc/sysv/consts/mremap.h"
 #include "libc/sysv/consts/o.h"
@@ -91,32 +94,6 @@ static bool __maps_overlaps(const char *addr, size_t size) {
         MIN(addr + PGUP(size), map->addr + PGUP(map->size)))
       return true;
   return false;
-}
-
-// returns true if all fragments of all allocations which overlap
-// [addr,addr+size) are completely contained by [addr,addr+size).
-textwindows static bool __maps_envelops(const char *addr, size_t size) {
-  struct Map *map;
-  size = PGUP(size);
-  if (!(map = __maps_floor(addr)))
-    map = __maps_first();
-  while (map && map->addr <= addr + size) {
-    if (MAX(addr, map->addr) < MIN(addr + size, map->addr + map->size)) {
-      if (!__maps_isalloc(map))
-        return false;  // didn't include first fragment of alloc
-      if (addr > map->addr)
-        return false;    // excluded leading pages of first fragment
-      struct Map *next;  // set map to last fragment in allocation
-      for (; (next = __maps_next(map)) && !__maps_isalloc(next); map = next)
-        MAPS_ASSERT(map->addr + map->size == next->addr);  // contiguous
-      if (addr + size < map->addr + PGUP(map->size))
-        return false;  // excluded trailing pages of allocation
-      map = next;
-    } else {
-      map = __maps_next(map);
-    }
-  }
-  return true;
 }
 
 #if MMAP_DEBUG
@@ -239,6 +216,13 @@ static int __muntrack(char *addr, size_t size, struct Map **deleted,
         leftmap->off = map->off;
         leftmap->prot = map->prot;
         leftmap->flags = map->flags;
+        leftmap->hand = map->hand;
+        leftmap->iscow = map->iscow;
+        leftmap->readonlyfile = map->readonlyfile;
+        leftmap->placed = map->placed;
+        leftmap->isview = map->isview;
+        leftmap->written = map->written;
+        leftmap->viewprot = map->viewprot;
         map->addr += left + middle;
         map->size = right;
         MAPS_ASSERT(map->size);
@@ -273,21 +257,13 @@ static void __maps_free_all(struct Map *list) {
   }
 }
 
-static void __maps_insert_all(struct Map *list) {
-  struct Map *next;
-  for (struct Map *map = list; map; map = next) {
-    next = map->freed;
-    __maps_insert(map);
-  }
-}
-
 static int __maps_destroy_all(struct Map *list) {
   int rc = 0;
   for (struct Map *map = list; map; map = map->freed) {
     if (!IsWindows()) {
       if (sys_munmap(map->addr, map->size))
         rc = -1;
-    } else {
+    } else if (!map->placed) {
       switch (map->hand) {
         case MAPS_SUBREGION:
         case MAPS_RESERVATION:
@@ -413,17 +389,236 @@ int __maps_untrack(char *addr, size_t size) {
   return rc;
 }
 
-textwindows dontinline static struct DirectMap sys_mmap_nt(
-    void *addr, size_t size, int prot, int flags, int fd, int64_t off) {
-  struct DirectMap dm;
+// windows memory is managed with placeholders (windows 10 1803+)
+//
+// win32 normally maps views at addresses and file offsets aligned on its
+// 64kb allocation granularity, and it can only unmap whole allocations.
+// address space that's reserved as a placeholder can be split, though,
+// and any page aligned piece of it may be replaced by private memory or
+// by a view of a section at any page aligned offset. so we reserve the
+// address space we hand out as placeholders, and manage it on the page
+// size, like unix does:
+//
+// - every map we place lies in one reservation. it's either private
+//   memory (MAPS_VIRTUAL) or a view of a section. a view may have many
+//   fragments (MAPS_SUBREGION) if mprotect() split it
+// - every maximal run of free pages in a reservation is one placeholder
+// - private memory can be released back into a placeholder piecemeal
+// - views can only be unmapped whole, so we remap what's left of them
+//
+// most memory goes in the arena: reservations of 64gb we place one under
+// another beneath 64tb, which also keeps windows from putting its own
+// memory amid ours. mappings bigger than that get a reservation of their
+// own. we don't reserve more at once since wine's placeholder operations
+// take time proportional to the size of the reservation.
+// mappings at fixed addresses elsewhere get reservations of their own.
 
-  // it's 5x faster
-  if (!MAP_ANONYMOUS ||
-      ((flags & MAP_ANONYMOUS) && (flags & MAP_TYPE) != MAP_SHARED)) {
-    if (!(dm.addr = VirtualAlloc(addr, size, kNtMemReserve | kNtMemCommit,
-                                 __prot2nt(prot, false))))
-      dm.addr = MAP_FAILED;
-    dm.hand = MAPS_VIRTUAL;
+#define NT_GRAN      65536
+// the arena is beneath 64tb: fork() needs the same addresses free in the
+// child, so they must be clear of what win32 and wine place at random,
+// e.g. wine's own image which linux loads near 0x555555554000 if it's pie
+#define NT_ARENA_TOP 0x400000000000ul
+#define NT_CHUNK     0x1000000000ul
+
+#define kNtPlaceholderSplit (kNtMemRelease | kNtMemPreservePlaceholder)
+#define kNtPlaceholderMerge (kNtMemRelease | kNtMemCoalescePlaceholders)
+
+#define NTUP(x) (((uintptr_t)(x) + NT_GRAN - 1) & -NT_GRAN)
+
+// returns reservation containing address, or null
+textwindows struct MapsResv *__maps_resv(const char *p) {
+  for (int i = 0; i < __maps.resvs; ++i)
+    if (__maps.resv[i].addr <= p &&
+        p < __maps.resv[i].addr + __maps.resv[i].size)
+      return __maps.resv + i;
+  return 0;
+}
+
+textwindows static bool __maps_resv_overlaps(const char *p, size_t n) {
+  for (int i = 0; i < __maps.resvs; ++i)
+    if (MAX(p, __maps.resv[i].addr) <
+        MIN(p + n, __maps.resv[i].addr + __maps.resv[i].size))
+      return true;
+  return false;
+}
+
+// reserves address space as one placeholder; addr may be null
+textwindows static struct MapsResv *__maps_resv_new(char *addr, size_t size,
+                                                    bool keep) {
+  char *p;
+  if (__maps.resvs == MAPS_RESV_MAX) {
+    enomem();
+    return 0;
+  }
+  if (!(p = VirtualAlloc2(0, addr, size,
+                          kNtMemReserve | kNtMemReservePlaceholder,
+                          kNtPageNoaccess, 0, 0))) {
+    __winerr();
+    return 0;
+  }
+  struct MapsResv *r = __maps.resv + __maps.resvs++;
+  r->addr = p;
+  r->size = size;
+  r->keep = keep;
+  return r;
+}
+
+// reserves more of the arena: a chunk of at least `need` bytes beneath
+// the chunks we have, otherwise wherever win32 wants to put it
+textwindows static struct MapsResv *__maps_arena(size_t need) {
+  int e = errno;
+  struct MapsResv *r;
+  size_t size = MAX(NT_CHUNK, NTUP(need));
+  char *s0 = __maps.guard.size ? __maps.guard.addr : __maps.stack.addr;
+  char *s1 = __maps.stack.addr + __maps.stack.size;
+  char *top = __maps.arena_low ? __maps.arena_low : (char *)NT_ARENA_TOP;
+  for (int tries = 0; tries < 16 && (uintptr_t)top > size; ++tries) {
+    char *lo = top - size;
+    if (__maps.stack.size && s0 < top && lo < s1) {
+      top = (char *)((uintptr_t)s0 & -NT_GRAN);  // skip the main stack
+      continue;
+    }
+    if ((r = __maps_resv_new(lo, size, true))) {
+      __maps.arena_low = lo;
+      errno = e;
+      return r;
+    }
+    top = lo;  // win32 or a dll is using it
+  }
+  r = __maps_resv_new(0, size, true);
+  errno = e;
+  return r;
+}
+
+// finds the run of free pages around free address p in reservation r
+textwindows static void __maps_freerun(struct MapsResv *r, char *p,
+                                       char **out_lo, char **out_hi) {
+  struct Map *m, *n;
+  char *lo = r->addr;
+  char *hi = r->addr + r->size;
+  if ((m = __maps_floor(p))) {
+    char *e = m->addr + PGUP(m->size);
+    if (e > lo)
+      lo = e;
+    n = __maps_next(m);
+  } else {
+    n = __maps_first();
+  }
+  if (n && n->addr < hi)
+    hi = n->addr;
+  *out_lo = lo;
+  *out_hi = hi;
+}
+
+// turns free interval of reservation into a placeholder of its own
+textwindows static int __maps_carve(struct MapsResv *r, char *a, size_t n) {
+  char *lo, *hi;
+  __maps_freerun(r, a, &lo, &hi);
+  if (a < lo || a + n > hi)
+    return eexist();
+  if (lo < a && !VirtualFree(lo, a - lo, kNtPlaceholderSplit))
+    return __winerr();
+  if (a + n < hi && !VirtualFree(a, n, kNtPlaceholderSplit)) {
+    __winerr();
+    if (lo < a)
+      VirtualFree(lo, hi - lo, kNtPlaceholderMerge);
+    return -1;
+  }
+  return 0;
+}
+
+// coalesces run of free pages around free address p into one placeholder
+// and gives a reservation of a fixed mapping back once it's all free
+textwindows static void __maps_merge(struct MapsResv *r, char *p) {
+  char *lo, *hi;
+  __maps_freerun(r, p, &lo, &hi);
+  if (lo >= hi)
+    return;
+  // this fails if the run is one placeholder already, which is fine
+  VirtualFree(lo, hi - lo, kNtPlaceholderMerge);
+  if (!r->keep && lo == r->addr && hi == r->addr + r->size) {
+    VirtualFree(r->addr, 0, kNtMemRelease);
+    *r = __maps.resv[--__maps.resvs];
+  }
+}
+
+// merges free runs left by removing maps from [addr,addr+size)
+textwindows static void __maps_merge_all(char *addr, size_t size) {
+  for (int i = __maps.resvs; i--;) {
+    struct MapsResv *r = __maps.resv + i;
+    char *lo = MAX(addr, r->addr);
+    char *hi = MIN(addr + size, r->addr + r->size);
+    if (lo < hi)
+      __maps_merge(r, lo);
+  }
+}
+
+// picks free interval at the top of reservation
+textwindows static char *__maps_pick_in(struct MapsResv *r, size_t size) {
+  char *bot = r->addr;
+  char *top = r->addr + r->size;
+  if (size > r->size)
+    return 0;
+  struct Map *m = __maps_floor(top - 1);
+  for (;;) {
+    char *lo = bot;
+    if (m && m->addr + PGUP(m->size) > lo)
+      lo = m->addr + PGUP(m->size);
+    if (lo < top && (size_t)(top - lo) >= size)
+      return top - size;
+    if (!m || m->addr <= bot)
+      return 0;
+    if (m->addr < top)
+      top = m->addr;
+    m = __maps_prev(m);
+  }
+}
+
+textwindows static char *__maps_pick_nt(size_t size, struct MapsResv **out) {
+  for (int i = 0; i < __maps.resvs; ++i) {
+    char *p;
+    if ((p = __maps_pick_in(__maps.resv + i, size))) {
+      *out = __maps.resv + i;
+      return p;
+    }
+  }
+  return 0;
+}
+
+textwindows static struct Map *__maps_view_head(struct Map *map) {
+  while (map->hand == MAPS_SUBREGION)
+    map = __maps_prev(map);
+  return map;
+}
+
+textwindows static struct Map *__maps_view_last(struct Map *map) {
+  struct Map *next;
+  while ((next = __maps_next(map)) && next->isview &&
+         next->hand == MAPS_SUBREGION &&
+         next->addr == map->addr + PGUP(map->size))
+    map = next;
+  return map;
+}
+
+// creates memory in a placeholder that __maps_carve() made
+textwindows static struct DirectMap sys_mmap_nt(void *addr, size_t size,
+                                                int prot, int flags, int fd,
+                                                int64_t off,
+                                                unsigned *out_viewprot) {
+  struct DirectMap dm;
+  dm.addr = MAP_FAILED;
+  dm.hand = -1;
+
+  // private anonymous memory; it must fill the placeholder exactly
+  if ((flags & MAP_ANONYMOUS) && (flags & MAP_TYPE) != MAP_SHARED) {
+    if (VirtualAlloc2(0, addr, PGUP(size),
+                      kNtMemReserve | kNtMemCommit | kNtMemReplacePlaceholder,
+                      __prot2nt(prot, false), 0, 0)) {
+      dm.addr = addr;
+      dm.hand = MAPS_VIRTUAL;
+    } else {
+      __winerr();
+    }
     return dm;
   }
 
@@ -448,48 +643,51 @@ textwindows dontinline static struct DirectMap sys_mmap_nt(
   // note that open-nt.c always requests an kNtGenericExecute accessmask
   int iscow = 0;
   int page_flags;
-  int file_flags;
   if (file_handle != -1) {
     if ((flags & MAP_TYPE) != MAP_SHARED) {
       // windows has cow pages but they can't propagate across fork()
       // that means we only get copy-on-write for the root process :(
       page_flags = kNtPageExecuteWritecopy;
-      file_flags = kNtFileMapCopy | kNtFileMapExecute;
       iscow = 1;
     } else {
       if ((__get_pib()->fds.p[fd].flags & O_ACCMODE) == O_RDONLY) {
         page_flags = kNtPageExecuteRead;
-        file_flags = kNtFileMapRead | kNtFileMapExecute;
       } else {
         page_flags = kNtPageExecuteReadwrite;
-        file_flags = kNtFileMapWrite | kNtFileMapExecute;
       }
     }
   } else {
     page_flags = kNtPageExecuteReadwrite;
-    file_flags = kNtFileMapWrite | kNtFileMapExecute;
   }
 
   int e = errno;
 TryAgain:
+  // a private mapping's section is the whole file, which we mustn't grow
+  uint64_t secsize = iscow ? 0 : size + off;
   if ((dm.hand = CreateFileMapping(file_handle, mapsec, page_flags,
-                                   (size + off) >> 32, (size + off), 0))) {
-    if ((dm.addr = MapViewOfFileEx(dm.hand, file_flags, off >> 32, off, size,
-                                   addr))) {
+                                   secsize >> 32, secsize, 0))) {
+    if (MapViewOfFile3(dm.hand, -1, addr, off, size, kNtMemReplacePlaceholder,
+                       page_flags, 0, 0)) {
       uint32_t oldprot;
-      if (VirtualProtect(dm.addr, size, __prot2nt(prot, iscow), &oldprot))
+      if (VirtualProtect(addr, size, __prot2nt(prot, iscow), &oldprot)) {
+        dm.addr = addr;
+        *out_viewprot = page_flags;
         return dm;
-      UnmapViewOfFile(dm.addr);
+      }
+      UnmapViewOfFile2(-1, addr, kNtMemPreservePlaceholder);
+    } else {
+      __winerr();
     }
     CloseHandle(dm.hand);
-  } else if (!(prot & PROT_EXEC) &&               //
-             (file_flags & kNtFileMapExecute) &&  //
+  } else if (!(prot & PROT_EXEC) &&                     //
+             (page_flags == kNtPageExecuteWritecopy ||  //
+              page_flags == kNtPageExecuteReadwrite ||  //
+              page_flags == kNtPageExecuteRead) &&      //
              GetLastError() == kNtErrorAccessDenied) {
     // your file needs to have been O_CREAT'd with exec `mode` bits in
     // order to be mapped with executable permission. we always try to
     // get execute permission if the kernel will give it to us because
     // win32 would otherwise forbid mprotect() from elevating later on
-    file_flags &= ~kNtFileMapExecute;
     switch (page_flags) {
       case kNtPageExecuteWritecopy:
         page_flags = kNtPageWritecopy;
@@ -508,8 +706,303 @@ TryAgain:
   }
 
   dm.hand = -1;
-  dm.addr = (void *)(intptr_t)-1;
+  dm.addr = MAP_FAILED;
   return dm;
+}
+
+// what's left of a view that munmap() cuts into
+struct ViewCut {
+  char *vb, *ub, *ue, *ve;  // view [vb,ve) loses [ub,ue)
+  char *vend;               // end of view's section, maybe before ve
+  intptr_t hand;            // handle of view
+  intptr_t hand2;           // handle for right side if both sides remain
+  int64_t off;              // section offset of vb
+  unsigned viewprot;
+  bool copy;  // private file pages may have been written: keep a copy
+  bool left_ok;
+  bool right_ok;
+  char *save;
+};
+
+// returns true if all fragments of all allocations which overlap
+// [addr,addr+size) are completely contained by [addr,addr+size),
+// ignoring memory in placeholder reservations
+textwindows static bool __maps_envelops_nt(const char *addr, size_t size) {
+  struct Map *map;
+  size = PGUP(size);
+  if (!(map = __maps_floor(addr)))
+    map = __maps_first();
+  while (map && map->addr <= addr + size) {
+    if (!map->placed &&
+        MAX(addr, map->addr) < MIN(addr + size, map->addr + map->size)) {
+      if (!__maps_isalloc(map))
+        return false;  // didn't include first fragment of alloc
+      if (addr > map->addr)
+        return false;    // excluded leading pages of first fragment
+      struct Map *next;  // set map to last fragment in allocation
+      for (; (next = __maps_next(map)) && !__maps_isalloc(next); map = next)
+        MAPS_ASSERT(map->addr + map->size == next->addr);  // contiguous
+      if (addr + size < map->addr + PGUP(map->size))
+        return false;  // excluded trailing pages of allocation
+      map = next;
+    } else {
+      map = __maps_next(map);
+    }
+  }
+  return true;
+}
+
+// sets protection of maps in interval, which are all placed
+textwindows static void __maps_reprotect(char *lo, char *hi) {
+  uint32_t old;
+  struct Map *map;
+  for (map = __maps_floor(lo); map && map->addr < hi; map = __maps_next(map))
+    if (map->addr >= lo)
+      VirtualProtect(map->addr, PGUP(map->size),
+                     __prot2nt(map->prot, map->iscow), &old);
+}
+
+// turns the maps of a view remnant into private memory
+textwindows static void __maps_privatize(char *lo, char *hi) {
+  struct Map *map;
+  for (map = __maps_floor(lo); map && map->addr < hi; map = __maps_next(map)) {
+    if (map->addr >= lo) {
+      map->isview = false;
+      map->iscow = false;
+      map->hand = MAPS_VIRTUAL;
+    }
+  }
+}
+
+// removes memory from [addr,addr+size) on windows
+//
+// it's how munmap() and mmap(MAP_FIXED) work. memory in placeholder
+// reservations may be removed at any page. other memory, like the main
+// stack and memory win32 allocated, needs to be removed whole.
+textwindows static int __maps_unmap_nt(char *addr, size_t size) {
+  int rc = 0;
+  int ncut = 0;
+  struct ViewCut cut[2];
+  struct Map *map, *next;
+  size = PGUP(size);
+  char *end = addr + size;
+
+  // on windows we can only unmap whole allocations outside placeholders
+  if (!__maps_envelops_nt(addr, size))
+    return enotsup();
+
+  // find views we must cut and get what we need to keep their remnants
+  // at most two views can be partially overlapped: first one and last
+  if (!(map = __maps_floor(addr)))
+    map = __maps_first();
+  for (; map && map->addr < end; map = next) {
+    next = __maps_next(map);
+    if (MAX(addr, map->addr) >= MIN(end, map->addr + PGUP(map->size)))
+      continue;
+    if (!map->placed || !map->isview)
+      continue;
+    struct Map *head = __maps_view_head(map);
+    struct Map *last = __maps_view_last(map);
+    next = __maps_next(last);
+    char *vb = head->addr;
+    char *ve = last->addr + PGUP(last->size);
+    if (addr <= vb && ve <= end)
+      continue;  // whole view goes away
+    MAPS_ASSERT(ncut < 2);
+    struct ViewCut *c = cut + ncut;
+    c->vb = vb;
+    c->ve = ve;
+    c->vend = last->addr + last->size;
+    c->ub = MAX(addr, vb);
+    c->ue = MIN(end, ve);
+    c->hand = head->hand;
+    c->hand2 = 0;
+    c->off = head->off;
+    c->viewprot = head->viewprot;
+    c->copy = false;
+    c->left_ok = false;
+    c->right_ok = false;
+    c->save = 0;
+    if (head->iscow)
+      for (struct Map *m = head;; m = __maps_next(m)) {
+        c->copy |= m->written;
+        if (m == last)
+          break;
+      }
+    if (c->copy) {
+      // the copy-on-write pages that were written exist only in the view
+      size_t n = (c->ub - vb) + (ve - c->ue);
+      if (!(c->save = VirtualAlloc(0, n, kNtMemReserve | kNtMemCommit,
+                                   kNtPageReadwrite)))
+        rc = enomem();
+    } else if (c->ub > vb && c->ue < ve) {
+      // each view needs a handle of its own
+      if (!DuplicateHandle(-1, c->hand, -1, &c->hand2, 0,
+                           (head->flags & MAP_TYPE) == MAP_SHARED,
+                           kNtDuplicateSameAccess))
+        rc = __winerr();
+    }
+    ++ncut;
+    if (rc)
+      break;
+  }
+  if (rc) {
+    for (int i = 0; i < ncut; ++i) {
+      if (cut[i].save)
+        VirtualFree(cut[i].save, 0, kNtMemRelease);
+      if (cut[i].hand2)
+        CloseHandle(cut[i].hand2);
+    }
+    return rc;
+  }
+
+  // make this interval dangerous
+  __maps_unmark(addr, size);
+
+  // remove placed memory from address space
+  if (!(map = __maps_floor(addr)))
+    map = __maps_first();
+  for (; map && map->addr < end; map = next) {
+    next = __maps_next(map);
+    char *beg = MAX(addr, map->addr);
+    char *fin = MIN(end, map->addr + PGUP(map->size));
+    if (beg >= fin || !map->placed)
+      continue;
+    if (!map->isview) {
+      // private memory goes back to being a placeholder
+      if (!VirtualFree(beg, fin - beg, kNtPlaceholderSplit))
+        rc = __winerr();
+      continue;
+    }
+    struct Map *head = __maps_view_head(map);
+    struct Map *last = __maps_view_last(map);
+    next = __maps_next(last);
+    char *vb = head->addr;
+    char *ve = last->addr + PGUP(last->size);
+    struct ViewCut *c = 0;
+    for (int i = 0; i < ncut; ++i)
+      if (cut[i].vb == vb)
+        c = cut + i;
+    if (c && c->copy) {
+      uint32_t old;
+      VirtualProtect(vb, ve - vb, kNtPageReadonly, &old);
+      memcpy(c->save, vb, c->ub - vb);
+      memcpy(c->save + (c->ub - vb), c->ue, ve - c->ue);
+    }
+    if (!UnmapViewOfFile2(-1, vb, kNtMemPreservePlaceholder)) {
+      rc = __winerr();
+      continue;
+    }
+    if (!c) {
+      CloseHandle(head->hand);
+      continue;
+    }
+    // split placeholder [vb,ve) into what's kept and what's not
+    if (c->ub > vb && !VirtualFree(vb, c->ub - vb, kNtPlaceholderSplit))
+      rc = __winerr();
+    if (c->ue < ve && !VirtualFree(c->ub, c->ue - c->ub, kNtPlaceholderSplit))
+      rc = __winerr();
+    // recreate what's kept
+    if (c->copy) {
+      if (c->ub > vb) {
+        if (VirtualAlloc2(0, vb, c->ub - vb,
+                          kNtMemReserve | kNtMemCommit |
+                              kNtMemReplacePlaceholder,
+                          kNtPageReadwrite, 0, 0)) {
+          memcpy(vb, c->save, c->ub - vb);
+          c->left_ok = true;
+        } else {
+          rc = __winerr();
+        }
+      }
+      if (c->ue < ve) {
+        if (VirtualAlloc2(0, c->ue, ve - c->ue,
+                          kNtMemReserve | kNtMemCommit |
+                              kNtMemReplacePlaceholder,
+                          kNtPageReadwrite, 0, 0)) {
+          memcpy(c->ue, c->save + (c->ub - vb), ve - c->ue);
+          c->right_ok = true;
+        } else {
+          rc = __winerr();
+        }
+      }
+      VirtualFree(c->save, 0, kNtMemRelease);
+      CloseHandle(c->hand);
+    } else {
+      bool hand_used = false;
+      if (c->ub > vb) {
+        if (MapViewOfFile3(c->hand, -1, vb, c->off, c->ub - vb,
+                           kNtMemReplacePlaceholder, c->viewprot, 0, 0)) {
+          c->left_ok = true;
+          hand_used = true;
+        } else {
+          rc = __winerr();
+        }
+      }
+      if (c->ue < ve) {
+        intptr_t h = c->ub > vb ? c->hand2 : c->hand;
+        // a file's section may end before the page does, and win32 won't
+        // let a view of a read-only file go past its end
+        if (MapViewOfFile3(h, -1, c->ue, c->off + (c->ue - vb),
+                           c->vend - c->ue, kNtMemReplacePlaceholder,
+                           c->viewprot, 0, 0)) {
+          c->right_ok = true;
+          hand_used |= h == c->hand;
+        } else {
+          rc = __winerr();
+          if (h != c->hand)
+            CloseHandle(h);
+        }
+      }
+      if (!hand_used)
+        CloseHandle(c->hand);
+    }
+  }
+
+  // untrack mappings
+  struct Map *deleted = 0;
+  if (__muntrack(addr, size, &deleted, 0, 0))
+    rc = -1;
+
+  // fix the remnants of views we cut
+  for (int i = 0; i < ncut; ++i) {
+    struct ViewCut *c = cut + i;
+    if (c->ub > c->vb) {
+      if (!c->left_ok) {
+        __muntrack(c->vb, c->ub - c->vb, &deleted, 0, 0);
+        __maps_unmark(c->vb, c->ub - c->vb);
+      } else {
+        if (c->copy)
+          __maps_privatize(c->vb, c->ub);
+        __maps_reprotect(c->vb, c->ub);
+      }
+    }
+    if (c->ue < c->ve) {
+      if (!c->right_ok) {
+        __muntrack(c->ue, c->ve - c->ue, &deleted, 0, 0);
+        __maps_unmark(c->ue, c->ve - c->ue);
+      } else {
+        if (c->copy) {
+          __maps_privatize(c->ue, c->ve);
+        } else if ((map = __maps_floor(c->ue)) && map->addr == c->ue) {
+          map->hand = c->ub > c->vb ? c->hand2 : c->hand;
+          map->off = c->off + (c->ue - c->vb);
+        }
+        __maps_reprotect(c->ue, c->ve);
+      }
+    }
+  }
+
+  // ask win32 to remove memory outside placeholders
+  rc |= __maps_destroy_all(deleted);
+  __maps_free_all(deleted);
+
+  // coalesce the free runs in placeholder reservations
+  // remnants we failed to recreate are next to [addr,addr+size) so the
+  // runs found from there include them too
+  __maps_merge_all(addr, size);
+
+  return rc;
 }
 
 static struct DirectMap sys_mmap(void *addr, size_t size, int prot, int flags,
@@ -519,8 +1012,6 @@ static struct DirectMap sys_mmap(void *addr, size_t size, int prot, int flags,
     long p = _sysret(__syslib->__mmap(addr, size, prot, flags, fd, off));
     d.hand = -1;
     d.addr = (void *)p;
-  } else if (IsWindows()) {
-    d = sys_mmap_nt(addr, size, prot, flags, fd, off);
   } else if (IsMetal()) {
     d.addr = sys_mmap_metal(addr, size, prot, flags, fd, off);
     d.hand = -1;
@@ -542,12 +1033,12 @@ static int __munmap(char *addr, size_t size) {
   __maps_lock();
   __maps_check();
 
-  // on windows we can only unmap whole allocations
-  if (IsWindows())
-    if (!__maps_envelops(addr, size)) {
-      __maps_unlock();
-      return enotsup();
-    }
+  // windows has its own way
+  if (IsWindows()) {
+    int rc = __maps_unmap_nt(addr, size);
+    __maps_unlock();
+    return rc;
+  }
 
   // make this interval dangerous
   __maps_unmark(addr, size);
@@ -611,6 +1102,169 @@ static void *__maps_pickaddr(size_t size) {
   return addr;
 }
 
+// creates memory mapping on windows
+//
+// we hold the lock throughout, since the memory we pick has to remain
+// free until it's been carved out of its placeholder and replaced
+textwindows static void *__mmap_nt(char *addr, size_t size, int prot,
+                                   int flags, int fd, int64_t off,
+                                   bool fixedmode, bool noreplace,
+                                   struct Map *map) {
+  int e = errno;
+  size_t need = PGUP(size);
+  struct MapsResv *r = 0;
+  struct Map *tail = 0;
+  __maps_lock();
+
+  // remove existing mappings, or decide if the address hint can be used
+  if (fixedmode) {
+    if (__maps_unmap_nt(addr, size))
+      goto Fail;
+  } else if (addr && __maps_overlaps(addr, size)) {
+    if (noreplace) {
+      eexist();
+      goto Fail;
+    }
+    addr = 0;
+  }
+
+  // a specific address needs to be in a placeholder reservation
+  if (addr) {
+    if (!(r = __maps_resv(addr)) || addr + need > r->addr + r->size) {
+      char *lo = (char *)((uintptr_t)addr & -NT_GRAN);
+      size_t n = NTUP(addr + need) - (uintptr_t)lo;
+      r = 0;
+      if (__maps_resv_overlaps(lo, n)) {
+        // interval straddles a reservation
+        if (fixedmode || noreplace) {
+          enotsup();
+          goto Fail;
+        }
+      } else if (!(r = __maps_resv_new(lo, n, false))) {
+        // win32 or a dll is using the memory we don't track
+        if (fixedmode) {
+          enomem();
+          goto Fail;
+        } else if (noreplace) {
+          eexist();
+          goto Fail;
+        }
+      }
+      if (!r) {
+        errno = e;
+        addr = 0;  // ignore hint
+      }
+    }
+  }
+
+  // otherwise pick free memory in a reservation
+  if (!addr) {
+    if (!(addr = __maps_pick_nt(__maps_sparse(need), &r)) &&
+        !(addr = __maps_pick_nt(need, &r))) {
+      if (!(r = __maps_arena(__maps_sparse(need))) &&
+          !(r = __maps_arena(need))) {
+        enomem();
+        goto Fail;
+      }
+      addr = __maps_pick_in(r, need);
+    }
+  }
+
+  // a private file mapping can't have a view past the end of the file,
+  // where posix gives zeroes in the last page, and sigbus after it. so
+  // we map that part as anonymous memory, which is tracked separately
+  size_t vsize = size;
+  int vflags = flags;
+  if (!(flags & MAP_ANONYMOUS) && (flags & MAP_TYPE) != MAP_SHARED) {
+    struct NtByHandleFileInformation wst;
+    if (!GetFileInformationByHandle(__get_pib()->fds.p[fd].handle, &wst)) {
+      __winerr();
+      goto Fail;
+    }
+    int64_t fsize = (wst.nFileSizeHigh + 0ull) << 32 | wst.nFileSizeLow;
+    if (off >= fsize) {
+      vflags |= MAP_ANONYMOUS;
+    } else if (off + size > (uint64_t)fsize) {
+      vsize = fsize - off;
+      if (PGUP(vsize) < need && !tail) {
+        if (!(tail = __maps_alloc())) {
+          enomem();
+          goto Fail;
+        }
+      }
+    }
+  }
+
+  // carve out placeholder and replace it with memory
+  unsigned viewprot = 0;
+  struct DirectMap dm;
+  if (__maps_carve(r, addr, need)) {
+    __maps_merge(r, addr);
+    goto Fail;
+  }
+  if (PGUP(vsize) < need) {
+    if (!VirtualFree(addr, PGUP(vsize), kNtPlaceholderSplit)) {
+      __winerr();
+      __maps_merge(r, addr);
+      goto Fail;
+    }
+    if (!VirtualAlloc2(0, addr + PGUP(vsize), need - PGUP(vsize),
+                       kNtMemReserve | kNtMemCommit | kNtMemReplacePlaceholder,
+                       __prot2nt(prot, false), 0, 0)) {
+      __winerr();
+      __maps_merge(r, addr);
+      goto Fail;
+    }
+  }
+  // the section must have the exact size, or win32 would try to grow
+  // files to the page size, which fails if they're read-only
+  dm = sys_mmap_nt(addr, vsize, prot, vflags, fd, off, &viewprot);
+  if (dm.addr == MAP_FAILED) {
+    if (PGUP(vsize) < need)
+      VirtualFree(addr + PGUP(vsize), need - PGUP(vsize), kNtPlaceholderSplit);
+    __maps_merge(r, addr);
+    goto Fail;
+  }
+
+  // track map object
+  map->addr = addr;
+  map->size = size;
+  map->off = off;
+  map->prot = prot;
+  map->flags = flags;
+  map->hand = dm.hand;
+  map->placed = true;
+  map->isview = dm.hand != MAPS_VIRTUAL;
+  map->viewprot = viewprot;
+  map->written = !!(prot & PROT_WRITE);
+  map->iscow = map->isview && (flags & MAP_TYPE) != MAP_SHARED;
+  map->readonlyfile = (flags & MAP_TYPE) == MAP_SHARED && fd != -1 &&
+                      (__get_pib()->fds.p[fd].flags & O_ACCMODE) == O_RDONLY;
+  if (PGUP(vsize) < need) {
+    map->size = vsize;
+    tail->addr = addr + PGUP(vsize);
+    tail->size = size - PGUP(vsize);
+    tail->off = off + PGUP(vsize);
+    tail->prot = prot;
+    tail->flags = flags;
+    tail->hand = MAPS_VIRTUAL;
+    tail->placed = true;
+    tail->written = map->written;
+    __maps_insert(tail);
+    tail = 0;
+  }
+  __maps_insert(map);
+  __maps_unlock();
+  return addr;
+
+Fail:
+  __maps_unlock();
+  __maps_free(map);
+  if (tail)
+    __maps_free(tail);
+  return MAP_FAILED;
+}
+
 static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
                          int64_t off) {
 
@@ -621,7 +1275,7 @@ static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
     off = 0;
   } else {
     // validate arguments for file mapping
-    if (off & (__gransize - 1))
+    if (off & (__pagesize - 1))
       return (void *)einval();
     if (IsWindows()) {
       if (!__isfdkind(fd, kFdFile))
@@ -664,64 +1318,17 @@ static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
     hintmode = true;
   }
 
+  // windows has its own way
+  if (IsWindows())
+    return __mmap_nt(addr, size, prot, flags, fd, off, fixedmode, noreplace,
+                     map);
+
   // loop for memory
   int olderr = errno;
   struct DirectMap res;
   for (;;) {
 
-    // transactionally find the mark on windows
-    if (IsWindows()) {
-      __maps_lock();
-      if (!fixedmode) {
-        // give user desired address if possible
-        if (addr && __maps_overlaps(addr, size)) {
-          if (noreplace) {
-            __maps_unlock();
-            __maps_free(map);
-            return (void *)eexist();
-          }
-          addr = 0;
-        }
-        // choose suitable address then claim it in our rbtree
-        if (!addr)
-          addr = __maps_pickaddr(__maps_sparse(size));
-        if (!addr && !(addr = __maps_pickaddr(size))) {
-          __maps_unlock();
-          __maps_free(map);
-          return (void *)enomem();
-        }
-      } else {
-        // remove existing mappings and their tracking objects
-        if (!__maps_envelops(addr, size)) {
-          __maps_unlock();
-          __maps_free(map);
-          return (void *)enotsup();
-        }
-        struct Map *deleted = 0;
-        if (__muntrack(addr, size, &deleted, 0, 0)) {
-          __maps_insert_all(deleted);
-          __maps_unlock();
-          __maps_free(map);
-          return MAP_FAILED;
-        }
-        int rc = __maps_destroy_all(deleted);
-        __maps_free_all(deleted);
-        if (rc) {
-          __maps_unlock();
-          __maps_free(map);
-          return (void *)eperm();
-        }
-      }
-      // claims intended interval while still holding the lock
-      map->addr = addr;
-      map->size = size;
-      MAPS_ASSERT(map->size);
-      map->prot = 0;
-      map->flags = 0;
-      map->hand = MAPS_RESERVATION;
-      __maps_insert(map);
-      __maps_unlock();
-    } else if (MMAP_IS_SPARSE && !fixedmode && !addr) {
+    if (MMAP_IS_SPARSE && !fixedmode && !addr) {
       __maps_lock();
       addr = __maps_pickaddr(__maps_sparse(size));
       __maps_unlock();
@@ -735,30 +1342,6 @@ static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
       break;
 
     // handle failure
-    if (IsWindows()) {
-      // untrack reservation
-      __maps_lock();
-      tree_remove(&__maps.maps, &map->tree);
-      __maps.pages -= (map->size + __pagesize - 1) / __pagesize;
-      __maps_unlock();
-      if (errno == EFAULT) {  // kNtErrorInvalidAddress
-        // we've encountered mystery memory
-        if (fixedmode) {
-          // TODO(jart): Use VirtualQuery() to destroy mystery memory.
-          errno = ENOMEM;
-        } else if (noreplace) {
-          // we can't try again with a different address in this case
-          errno = EEXIST;
-        } else {
-          // we shall leak the tracking object since it should at least
-          // partially cover the mystery mapping. so if we loop forever
-          // the system should eventually recover and find fresh spaces
-          errno = olderr;
-          addr = 0;
-          continue;
-        }
-      }
-    }
     if (IsFreebsd() && (errno == EINVAL || errno == ENOMEM)) {
       // FreeBSD documents many reasons EINVAL can happen, e.g. size
       // being zero. We've already checked every single one of those
@@ -780,7 +1363,6 @@ static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
 
   // polyfill map fixed noreplace
   if (noreplace && res.addr != addr) {
-    MAPS_ASSERT(!IsWindows());
     sys_munmap(res.addr, size);
     __maps_free(map);
     return (void *)eexist();
@@ -794,25 +1376,16 @@ static void *__mmap_impl(char *addr, size_t size, int prot, int flags, int fd,
   map->prot = prot;
   map->flags = flags;
   map->hand = res.hand;
-  if (IsWindows()) {
-    map->iscow = (flags & MAP_TYPE) != MAP_SHARED && fd != -1;
-    map->readonlyfile = (flags & MAP_TYPE) == MAP_SHARED && fd != -1 &&
-                        (__get_pib()->fds.p[fd].flags & O_ACCMODE) == O_RDONLY;
-  }
 
   // track map object
-  if (!IsWindows()) {
-    struct Map *deleted = 0;
-    __maps_lock();
-    if (fixedmode)
-      if (__muntrack(res.addr, size, &deleted, 0, 0))
-        STRACE("memtrack compromised by hole punch oom");
-    __maps_insert(map);
-    __maps_unlock();
-    __maps_free_all(deleted);
-  } else {
-    atomic_thread_fence(memory_order_release);
-  }
+  struct Map *deleted = 0;
+  __maps_lock();
+  if (fixedmode)
+    if (__muntrack(res.addr, size, &deleted, 0, 0))
+      STRACE("memtrack compromised by hole punch oom");
+  __maps_insert(map);
+  __maps_unlock();
+  __maps_free_all(deleted);
 
   return res.addr;
 }
@@ -1110,7 +1683,6 @@ static void __mmap_expand_memory_space(void) {
  * The returned address will always be aligned, on the system allocation
  * granularity. This value may be obtained from getgransize() or calling
  * sysconf(_SC_GRANSIZE). Granularity is always greater than or equal to
- * the page size. On some platforms, i.e. Windows, it may be larger than
  * the page size.
  *
  * The `prot` value specifies the memory protection of the mapping. This
@@ -1138,8 +1710,7 @@ static void __mmap_expand_memory_space(void) {
  * via `flags`.
  *
  * Your `off` argument specifies the offset into a, file at which mapped
- * memory shall begin. It must be aligned to the allocation granularity,
- * which may be obtained from getgransize() or sysconf(_SC_GRANSIZE).
+ * memory shall begin. It must be aligned to the system page size.
  *
  * The `MAP_FIXED_NOREPLACE` flag may be passed in `flags` which has the
  * same behavior as `MAP_FIXED` except it raises `EEXIST` when a mapping
@@ -1158,13 +1729,14 @@ static void __mmap_expand_memory_space(void) {
  * @raise ENOMEM if `RUSAGE_AS` or similar limits are exceeded
  * @raise EEXIST if `flags` has `MAP_FIXED_NOREPLACE` and `addr` is used
  * @raise ENOTSUP if interval overlapped without enveloping win32 alloc
+ * @raise ENOTSUP if interval straddles a placeholder reservation on nt
  * @raise EPERM if `addr` is null and `flags` has `MAP_FIXED`
  * @raise EINVAL if `addr` isn't granularity aligned with `MAP_FIXED`
  * @raise EINVAL if `size` is zero
  * @raise EINVAL if `flags` or `prot` hold invalid values
  * @raise EACCESS if `fd` isn't a regular file
  * @raise EACCESS if `fd` was opened in write-only mode
- * @raise EACCESS if `off` isn't getgransize() aligned
+ * @raise EINVAL if `off` isn't getpagesize() aligned
  */
 void *mmap(void *addr, size_t size, int prot, int flags, int fd, int64_t off) {
   if (IsXnu() || IsFreebsd() || IsOpenbsd()) {

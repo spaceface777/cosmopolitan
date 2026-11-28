@@ -19,4 +19,8 @@
 #define kNtMemReservePlaceholder 0x00040000
 #define kNtMemReplacePlaceholder 0x00004000
 
+/* VirtualFree() dwFreeType with kNtMemRelease, and UnmapViewOfFile2() */
+#define kNtMemCoalescePlaceholders 0x00000001
+#define kNtMemPreservePlaceholder  0x00000002
+
 #endif /* COSMOPOLITAN_LIBC_NT_ENUM_MEMFLAGS_H_ */

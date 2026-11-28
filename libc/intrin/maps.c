@@ -139,7 +139,8 @@ void *__maps_randaddr(void) {
     addr &= 0x3fffffffff;  // 38 bit is below 39 bit rpi4 os vaspace
     addr |= 0x2000000000;  // 100gb above aarch64 base
   }
-  addr &= -__gransize;
+  // win32 maps views outside placeholders on 64kb boundaries only
+  addr &= IsWindows() ? -65536 : -__gransize;
   __maps_unlock();
   return (void *)addr;
 }
@@ -258,6 +259,12 @@ void __maps_free(struct Map *map) {
   map->size = 0;
   map->addr = MAP_FAILED;
   map->hand = -1;
+  map->iscow = false;
+  map->readonlyfile = false;
+  map->placed = false;
+  map->isview = false;
+  map->written = false;
+  map->viewprot = 0;
   for (tip = atomic_load_explicit(&__maps.freed, memory_order_relaxed);;) {
     map->freed = (struct Map *)PTR(tip);
     if (atomic_compare_exchange_weak_explicit(

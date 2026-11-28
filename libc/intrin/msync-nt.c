@@ -60,6 +60,8 @@ textwindows int sys_msync_nt(char *addr, size_t size, int flags) {
   for (; map && map->addr <= addr + size; map = __maps_next(map)) {
     if (map->flags & MAP_ANONYMOUS)
       continue;  // msync() is about coherency between file and memory
+    if ((map->flags & MAP_TYPE) != MAP_SHARED)
+      continue;  // private pages are never written back; may not be a view
     char *beg = MAX(addr, map->addr);
     char *end = MIN(addr + size, map->addr + map->size);
     if (beg >= end)
