@@ -103,6 +103,13 @@
   "             processors running the xnu kernel so that\n"   \
   "             it can be compiled on the fly by xcode\n"      \
   "\n"                                                         \
+  "  -W PATH    bundle the ape loader for windows on arm64\n"  \
+  "             (ape/ape-arm64.exe), which lets windows run\n"  \
+  "             the arm64 program natively. it becomes the pe\n" \
+  "             image of an ape without an x86-64 program; a\n"  \
+  "             fat ape stores it as .ape/ape-arm64.exe in its\n" \
+  "             zip, for its x86-64 program to start it with\n"  \
+  "\n"                                                         \
   "  -V BITS    set OS support vector\n"                       \
   "\n"                                                         \
   "             the default value is -1 which sets the bits\n" \
@@ -275,6 +282,10 @@ static const char *macos_silicon_loader_source_path;
 static const char *macos_silicon_loader_source_text;
 static char *macos_silicon_loader_source_ddarg_skip;
 static char *macos_silicon_loader_source_ddarg_size;
+static const char *winarm_loader_path;
+static unsigned char *winarm_loader;
+static size_t winarm_loader_size;
+static bool winarm_loader_is_pe_image;
 
 static Elf64_Off noteoff;
 static Elf64_Xword notesize;
@@ -687,27 +698,24 @@ static void *Gzip(const void *data, size_t size, size_t *out_size) {
   return Compress(data, size, out_size, MAX_WBITS + 16);
 }
 
-static void LoadSymbols(Elf64_Ehdr *e, Elf64_Off size, const char *path) {
-  const char *name = ConvertElfMachineToSymtabName(e);
+// adds a file that we generate to the zip, stored if want_stored or
+// if stored is true, which is for files that are read without zipos
+static void AddZipAsset(const char *name, const void *content, size_t size,
+                        bool stored) {
   size_t name_size = strlen(name);
-  struct SymbolTable *st = OpenSymbolTable(path);
-  if (!st)
-    Die(path, "could not load elf symbol table");
-  st->names = 0;      // make this deterministic
-  st->name_base = 0;  // ready for serialization
   size_t data_size;
   void *data;
   int method;
-  if (want_stored) {
-    data_size = st->size;
+  if (want_stored || stored) {
+    data_size = size;
     data = Malloc(data_size);
-    memcpy(data, st, data_size);
+    memcpy(data, content, data_size);
     method = kZipCompressionNone;
   } else {
-    data = Deflate(st, st->size, &data_size);
+    data = Deflate(content, size, &data_size);
     method = kZipCompressionDeflate;
   }
-  uint32_t crc = crc32_z(0, st, st->size);
+  uint32_t crc = crc32_z(0, content, size);
   size_t cfile_size = kZipCfileHdrMinSize + name_size;
   unsigned char *cfile = Malloc(cfile_size);
   bzero(cfile, cfile_size);
@@ -720,7 +728,7 @@ static void LoadSymbols(Elf64_Ehdr *e, Elf64_Off size, const char *path) {
   WRITE16LE(cfile + kZipCfileOffsetLastmodifieddate, DOS_DATE(2023, 7, 29));
   WRITE16LE(cfile + kZipCfileOffsetLastmodifiedtime, DOS_TIME(0, 0, 0));
   WRITE32LE(cfile + kZipCfileOffsetCompressedsize, data_size);
-  WRITE32LE(cfile + kZipCfileOffsetUncompressedsize, st->size);
+  WRITE32LE(cfile + kZipCfileOffsetUncompressedsize, size);
   WRITE32LE(cfile + kZipCfileOffsetCrc32, crc);
   WRITE16LE(cfile + kZipCfileOffsetNamesize, name_size);
   memcpy(cfile + kZipCfileHdrMinSize, name, name_size);
@@ -735,7 +743,7 @@ static void LoadSymbols(Elf64_Ehdr *e, Elf64_Off size, const char *path) {
   WRITE16LE(lfile + kZipLfileOffsetLastmodifieddate, DOS_DATE(2023, 7, 29));
   WRITE16LE(lfile + kZipLfileOffsetLastmodifiedtime, DOS_TIME(0, 0, 0));
   WRITE32LE(lfile + kZipLfileOffsetCompressedsize, data_size);
-  WRITE32LE(lfile + kZipLfileOffsetUncompressedsize, st->size);
+  WRITE32LE(lfile + kZipLfileOffsetUncompressedsize, size);
   WRITE32LE(lfile + kZipLfileOffsetCrc32, crc);
   WRITE16LE(lfile + kZipLfileOffsetNamesize, name_size);
   memcpy(lfile + kZipLfileHdrMinSize, name, name_size);
@@ -743,6 +751,73 @@ static void LoadSymbols(Elf64_Ehdr *e, Elf64_Off size, const char *path) {
   unassert(ZIP_LFILE_SIZE(lfile) == lfile_size);
   free(data);
   AppendZipAsset(lfile, cfile);
+}
+
+static void LoadSymbols(Elf64_Ehdr *e, Elf64_Off size, const char *path) {
+  struct SymbolTable *st = OpenSymbolTable(path);
+  if (!st)
+    Die(path, "could not load elf symbol table");
+  st->names = 0;      // make this deterministic
+  st->name_base = 0;  // ready for serialization
+  AddZipAsset(ConvertElfMachineToSymtabName(e), st, st->size, false);
+}
+
+// loads the ape loader for windows on arm64, a pe image whose sections
+// have rvas equal to their file offsets, as ape/ape-arm64.lds makes it,
+// and whose headers fit in the first 4096 bytes: an arm64-only ape can
+// then put the headers after its shell script and the sections at the
+// same file offsets, which makes it the pe image of that ape
+static void OpenWinArmLoader(void) {
+  int fd;
+  const char *path = winarm_loader_path;
+  if ((fd = open(path, O_RDONLY)) == -1)
+    DieSys(path);
+  if ((winarm_loader_size = lseek(fd, 0, SEEK_END)) == -1)
+    DieSys(path);
+  winarm_loader =
+      mmap(0, winarm_loader_size, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (winarm_loader == MAP_FAILED)
+    DieSys(path);
+  close(fd);
+  HashInput(winarm_loader, winarm_loader_size);
+  unsigned char *m = winarm_loader;
+  if (winarm_loader_size < 4096 || READ16LE(m) != ('M' | 'Z' << 8))
+    Die(path, "not a pe executable");
+  uint32_t pe = READ32LE(m + 0x3c);
+  if (pe > 4096 - 24 || READ32LE(m + pe) != ('P' | 'E' << 8))
+    Die(path, "not a pe executable");
+  unsigned char *opt = m + pe + 24;
+  unsigned nsections = READ16LE(m + pe + 6);
+  size_t hdrsize = 24 + READ16LE(m + pe + 20) + 40 * nsections;
+  if (READ16LE(m + pe + 4) != 0xaa64 || READ16LE(opt) != 0x20b)
+    Die(path, "not an arm64 pe32+ executable");
+  if (pe + hdrsize > 4096 || READ32LE(opt + 60) != 4096 ||
+      READ32LE(opt + 32) != 4096 || READ32LE(opt + 36) != 4096)
+    Die(path, "windows arm64 loader must have 4096-byte alignments and "
+              "headers");
+  for (unsigned i = 0; i < nsections; ++i) {
+    unsigned char *sec = m + pe + 24 + READ16LE(m + pe + 20) + 40 * i;
+    uint32_t rva = READ32LE(sec + 12);
+    uint32_t rawsize = READ32LE(sec + 16);
+    uint32_t rawptr = READ32LE(sec + 20);
+    if (rawsize && (rawptr != rva || rawptr + rawsize > winarm_loader_size))
+      Die(path, "windows arm64 loader sections need rvas equal to their "
+                "file offsets");
+  }
+}
+
+// gives an arm64-only ape the pe headers of the windows arm64 loader
+static char *GenerateWinArmLoaderHeaders(char *p) {
+  unsigned char *m = winarm_loader;
+  uint32_t pe = READ32LE(m + 0x3c);
+  size_t n = 24 + READ16LE(m + pe + 20) + 40 * READ16LE(m + pe + 6);
+  while ((p - prologue) & 7)
+    *p++ = 0;
+  if (p - prologue + n > 4096)
+    Die(outpath, "ape header too long for the windows arm64 loader");
+  WRITE32LE(r_off32_e_lfanew, p - prologue);
+  memcpy(p, m + pe, n);
+  return p + n;
 }
 
 // resolves portable executable relative virtual address
@@ -1024,7 +1099,7 @@ static void SetLoaderKernel(const char *kernel) {
 static void GetOpts(int argc, char *argv[]) {
   int opt, bits;
   bool got_support_vector = false;
-  while ((opt = getopt(argc, argv, "hvgsGB0o:l:k:S:M:V:")) != -1) {
+  while ((opt = getopt(argc, argv, "hvgsGB0o:l:k:S:M:V:W:")) != -1) {
     switch (opt) {
       case 'o':
         outpath = optarg;
@@ -1077,6 +1152,11 @@ static void GetOpts(int argc, char *argv[]) {
         HashInputString("-M");
         macos_silicon_loader_source_path = optarg;
         macos_silicon_loader_source_text = LoadSourceCode(optarg);
+        break;
+      case 'W':
+        HashInputString("-W");
+        winarm_loader_path = optarg;
+        OpenWinArmLoader();
         break;
       case 'v':
         tinyprint(0, VERSION, NULL);
@@ -2129,6 +2209,17 @@ int main(int argc, char *argv[]) {
     }
   }
 
+  // bundle the ape loader for windows on arm64 with the arm64 program
+  if (winarm_loader && (support_vector & _HOSTWINDOWS) &&
+      GetInput(EM_AARCH64)) {
+    if (GetInput(EM_NEXGEN32E)) {
+      AddZipAsset(".ape/ape-arm64.exe", winarm_loader, winarm_loader_size,
+                  true);
+    } else if (strategy == kApe || strategy == kPe) {
+      winarm_loader_is_pe_image = true;
+    }
+  }
+
   // generate the executable header
   p = prologue;
   if (strategy == kElf) {
@@ -2510,6 +2601,9 @@ int main(int argc, char *argv[]) {
   for (i = 0; i < inputs.n; ++i) {
     p = SecondPass2(p, inputs.p + i);
   }
+  if (winarm_loader_is_pe_image) {
+    p = GenerateWinArmLoaderHeaders(p);
+  }
   prologue_bytes = p - prologue;
 
   // write the output file
@@ -2517,6 +2611,12 @@ int main(int argc, char *argv[]) {
     DieSys(outpath);
   }
   offset = prologue_bytes;
+  if (winarm_loader_is_pe_image) {
+    // the loader's sections go at their own file offsets, after the
+    // header, so the program goes after them
+    Pwrite(winarm_loader + 4096, winarm_loader_size - 4096, 4096);
+    offset = winarm_loader_size;
+  }
   for (i = 0; i < inputs.n; ++i) {
     offset = ThirdPass(offset, inputs.p + i);
   }
