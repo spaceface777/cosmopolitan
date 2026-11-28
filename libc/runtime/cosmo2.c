@@ -31,6 +31,7 @@
 #include "libc/runtime/runtime.h"
 #include "libc/runtime/stack.h"
 #include "libc/runtime/syslib.internal.h"
+#include "libc/runtime/winarm.internal.h"
 #include "libc/sysv/consts/auxv.h"
 #include "libc/sysv/consts/map.h"
 #include "libc/sysv/consts/nr.h"
@@ -146,6 +147,12 @@ wontreturn textstartup void cosmo(long *sp, struct Syslib *m1, char *exename,
     magnums = syscon_xnu;
   } else if (IsLinux()) {
     magnums = syscon_linux;
+  } else if (IsWindows()) {
+    // windows imports are resolved through the ape loader's functions
+    if (!m1 || ((struct WinArmLib *)m1)->magic != WINARM_MAGIC)
+      notpossible;
+    __winarm = (struct WinArmLib *)m1;
+    magnums = syscon_windows;
   } else {
     notpossible;
   }
@@ -167,13 +174,26 @@ wontreturn textstartup void cosmo(long *sp, struct Syslib *m1, char *exename,
     sys_sigaction(12 /* SIGSYS */, act, 0, 8, 0);
   }
 
-  // needed by kisdangerous()
-  __get_pib()->pid = sys_getpid().ax;
+  if (IsWindows()) {
+    // does what WinMain() does on x86-64, which sets the pid too
+    __winarm_init(argv);
+    // the loader passes a dos path; ask GetProgramExecutableName()
+    __program_executable_name = 0;
+  } else {
+    // needed by kisdangerous()
+    __get_pib()->pid = sys_getpid().ax;
+  }
 
   // initialize file system
-  __nocolor_init();
+  if (!IsWindows())
+    __nocolor_init();
   __pagesize_init(auxv);
   __maps_init();
+  if (IsWindows()) {
+    // same environment as on x86-64, built in memory from mmap()
+    __envp = environ = envp = __winarm_environ();
+    __nocolor_init();
+  }
   __init_fds();
 
   // prepend cwd to executable path
