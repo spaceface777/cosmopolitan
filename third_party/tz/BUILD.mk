@@ -379,6 +379,9 @@ LIBC_TIME_ZONEINFOS :=						\
 	usr/share/zoneinfo/Indian/Maldives			\
 	usr/share/zoneinfo/Indian/Mauritius
 
+# The distribution's build replaces the list above with every zone and link of current tzdata.
+-include third_party/tz/zoneinfo.mk
+
 THIRD_PARTY_TZ_A_OBJS =						\
 	$(THIRD_PARTY_TZ_A_SRCS:%.c=o/$(MODE)/%.o)		\
 	$(LIBC_TIME_ZONEINFOS:%=o/$(MODE)/%.zip.o)
