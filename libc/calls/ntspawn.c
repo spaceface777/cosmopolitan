@@ -130,7 +130,7 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
       kNtFileShareRead | kNtFileShareWrite | kNtFileShareDelete, 0,
       kNtOpenExisting, kNtFileAttributeNormal | kNtFileFlagBackupSemantics, 0);
   if (fh == -1)
-    return __winerr();
+    return __fix_enotdir(__winerr(), sb->path);  // like CreateProcess below
   uint32_t got;
   bool32 ok = ReadFile(fh, p, pe - p, &got, 0);
   CloseHandle(fh);
