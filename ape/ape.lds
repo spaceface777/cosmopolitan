@@ -653,6 +653,11 @@ SHSTUB2(ape_loader_dd_count,
         DEFINED(ape_loader_end)
             ? ROUNDUP(ape_loader_end - ape_loader, CONSTANT(COMMONPAGESIZE)) / 64
             : 0);
+SHSTUB2(ape_loader_macho_dd_skip,
+        DEFINED(ape_loader_macho) ? RVA(ape_loader_macho) : 0);
+SHSTUB2(ape_loader_macho_dd_count,
+        DEFINED(ape_loader_macho)
+            ? ape_loader_macho_end - ape_loader_macho : 0);
 
 #if SupportsMetal()
 v_ape_realsectors = MIN(0x70000 - IMAGE_BASE_REAL, ROUNDUP(RVA(_ezip), 512)) / 512;
