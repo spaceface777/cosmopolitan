@@ -84,6 +84,8 @@ dontinstrument int sys_gettid(void) {
                  : "i"(432)  // thr_self()
                  : "x8", "memory");
     res = wut;
+  } else if (IsWindows()) {
+    res = __imp_GetCurrentThreadId();
   } else {
     res = __get_pib()->pid;
   }
