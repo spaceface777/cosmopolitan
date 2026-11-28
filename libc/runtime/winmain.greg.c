@@ -51,6 +51,7 @@
 #include "libc/runtime/runtime.h"
 #include "libc/runtime/stack.h"
 #include "libc/runtime/winargs.internal.h"
+#include "libc/runtime/winarm.internal.h"
 #include "libc/serialize.h"
 #include "libc/sock/internal.h"
 #include "libc/str/str.h"
@@ -99,11 +100,12 @@ void cosmo(int, char **, char **, long (*)[2]) wontreturn;
 void __stack_call(int, char **, char **, long (*)[2],
                   void (*)(int, char **, char **, long (*)[2]),
                   void *) wontreturn;
+#endif
 
+// fork() takes these to the child (see fork-nt.c)
 bool __winmain_isfork;
 intptr_t __winmain_jmpbuf[5];
 struct CosmoTib *__winmain_tib;
-#endif
 extern atomic_ulong __fake_process_signals;
 
 __funline int IsAlpha(int c) {
@@ -412,6 +414,31 @@ textwindows void __winarm_init(char **argv) {
   WinFixArgv(argv);
   ftrace_enabled(+1);
 }
+
+/**
+ * Starts a child process that fork() built (see fork-nt.c).
+ *
+ * The parent copied its memory into the child, which Windows started as
+ * the APE loader. Windows calls this instead of the loader's entry, on
+ * its own stack, once it has loaded kernel32. The other dlls the parent
+ * had loaded have to be loaded again: the import slots point into them.
+ */
+textwindows wontreturn void __winarm_fork_child(void) {
+  register long x28 asm("x28") = (long)__adj_tls(__winmain_tib);
+  asm volatile("" : "+r"(x28));
+  __tls_enabled_set(false);
+  ftrace_enabled(-1);
+  struct WinArmForkDlls *d = &__winarm_fork_dlls;
+  for (int i = 0; i < d->n; ++i)
+    if (__winarm->LoadLibraryExW(d->paths + d->path[i], 0, 0) !=
+        (int64_t)d->base[i])
+      __imp_TerminateProcess(-1, __nt_exit_code(0, SIGURG));
+  if (WinStartEarly())
+    __imp_TerminateProcess(-1, __nt_exit_code(0, SIGURG));
+  __builtin_longjmp(__winmain_jmpbuf, 1);
+}
+
+struct WinArmForkDlls __winarm_fork_dlls;
 
 /**
  * Builds the environment of an AArch64 program on Windows.
