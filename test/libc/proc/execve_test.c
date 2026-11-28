@@ -81,7 +81,7 @@ void SetUp(void) {
   // TODO(G4Vi): Confirm if OpenBSD actually has an issue with this, see note in
   // posix_spawn_test.c
   SupportsElf = IsLinux() || IsNetbsd() || IsFreebsd();
-  SupportsFexecve = IsLinux() || IsNetbsd() || IsWindows();
+  SupportsFexecve = IsLinux() || IsNetbsd() || IsWindows() || IsXnu();
 }
 
 TEST(execve, testArgPassing) {
