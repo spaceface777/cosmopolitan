@@ -148,10 +148,20 @@ wontreturn textstartup void cosmo(long *sp, struct Syslib *m1, char *exename,
   } else if (IsLinux()) {
     magnums = syscon_linux;
   } else if (IsWindows()) {
-    // windows imports are resolved through the ape loader's functions
-    if (!m1 || ((struct WinArmLib *)m1)->magic != WINARM_MAGIC)
+    // windows imports are resolved through the ape loader's functions. we
+    // keep a copy of what it hands us, so that our memory is all a forked
+    // child needs: fork() doesn't copy the loader's memory (see fork-nt.c)
+    static struct WinArmLib winarm;
+    static char16_t winarm_path16[PATH_MAX];
+    struct WinArmLib *wa = (struct WinArmLib *)m1;
+    if (!wa || wa->magic != WINARM_MAGIC)
       notpossible;
-    __winarm = (struct WinArmLib *)m1;
+    winarm = *wa;
+    for (int i = 0; i + 1 < PATH_MAX; ++i)
+      if (!(winarm_path16[i] = wa->path16[i]))
+        break;
+    winarm.path16 = winarm_path16;
+    __winarm = &winarm;
     magnums = syscon_windows;
   } else {
     notpossible;
