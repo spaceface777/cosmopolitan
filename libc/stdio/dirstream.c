@@ -117,7 +117,20 @@ struct dirstream {
 };
 
 /**
- * FreeBSD getdents() and XNU getdirentries() ABI.
+ * XNU getdirentries64() ABI. (The old getdirentries() returns zeroed
+ * records on some file systems, e.g. OpenZFS, so readdir() never ends.)
+ */
+struct dirent_xnu {
+  uint64_t d_ino;
+  uint64_t d_seekoff;
+  uint16_t d_reclen;
+  uint16_t d_namlen;
+  uint8_t d_type;
+  char d_name[1024];
+};
+
+/**
+ * FreeBSD getdents() ABI.
  */
 struct dirent_bsd {
   uint32_t d_fileno;
@@ -568,6 +581,16 @@ static struct dirent *readdir_unix(DIR *dir) {
     size_t n =
         MIN(nbsd->d_namlen, MIN(sizeof(ent->d_name) - 1, sizeof(nbsd->d_name)));
     memcpy(ent->d_name, nbsd->d_name, n);
+    ent->d_name[n] = 0;
+  } else if (IsXnu()) {
+    struct dirent_xnu *xnu = (struct dirent_xnu *)(dir->buf + dir->buf_pos);
+    dir->buf_pos += xnu->d_reclen;
+    ent = &dir->ent;
+    ent->d_ino = xnu->d_ino;
+    ent->d_off = dir->offset++;
+    ent->d_type = xnu->d_type;
+    size_t n = MIN(xnu->d_namlen, sizeof(ent->d_name) - 1);
+    memcpy(ent->d_name, xnu->d_name, n);
     ent->d_name[n] = 0;
   } else {
     struct dirent_bsd *bsd = (struct dirent_bsd *)(dir->buf + dir->buf_pos);
