@@ -94,6 +94,21 @@ sys_sched_yield:
 	.cfi_adjust_cfa_offset 32
 	.cfi_rel_offset x29,16
 	.cfi_rel_offset x30,24
+#if SupportsWindows()
+//	SleepEx(0, false) on Windows, as on x86-64, where svc would
+//	make an unrelated NT system call
+	adrp	x8,__hostos
+	ldr	w8,[x8,#:lo12:__hostos]
+	tbz	w8,2,1f			// bit 2 is windows
+	mov	x0,0
+	mov	x1,0
+	adrp	x8,__imp_SleepEx
+	ldr	x8,[x8,#:lo12:__imp_SleepEx]
+	blr	x8
+	mov	x0,0
+	b	2f
+1:
+#endif
 	mov	x3,0
 	mov	x2,0
 	add	x4,sp,16
@@ -103,7 +118,7 @@ sys_sched_yield:
 	mov	x8,#0x7c			// sched_yield() for gnu/systemd
 	mov	x16,#0x5d			// select(0,0,0,0,&blah) for xnu
 	svc	0
-	ldp	x29,x30,[sp],32
+2:	ldp	x29,x30,[sp],32
 	.cfi_adjust_cfa_offset -32
 	.cfi_restore x30
 	.cfi_restore x29
