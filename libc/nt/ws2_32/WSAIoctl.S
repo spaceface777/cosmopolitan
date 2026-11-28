@@ -11,8 +11,9 @@ WSAIoctl:
 	mov	__imp_WSAIoctl(%rip),%rax
 	jmp	__sysv2nt10
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_WSAIoctl
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	WSAIoctl,globl
 	.previous

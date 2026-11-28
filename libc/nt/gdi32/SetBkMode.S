@@ -11,8 +11,9 @@ SetBkMode:
 	mov	__imp_SetBkMode(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_SetBkMode
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	SetBkMode,globl
 	.previous
