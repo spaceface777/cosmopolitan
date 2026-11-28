@@ -131,7 +131,7 @@ __msabi extern typeof(WriteFile) *const __imp_WriteFile;
 extern long __klog_handle;
 extern struct SymbolTable *__symtab;
 
-#ifdef __x86_64__
+#if SupportsWindows()
 static long __klog_pointer;
 #endif
 
@@ -369,13 +369,12 @@ ABI void _klog_serial(const char *b, size_t n) {
 #endif /* __x86_64__ */
 
 ABI void klog(const char *b, size_t n) {
-#ifdef __x86_64__
-  long h;
-  uint32_t wrote;
-  long rax, rdi, rsi, rdx;
-  if ((h = kloghandle()) == -1)
-    return;
+#if SupportsWindows()
   if (IsWindows()) {
+    long h;
+    uint32_t wrote;
+    if ((h = kloghandle()) == -1)
+      return;
     bool32 ok;
     intptr_t ev;
     int e = __imp_GetLastError();
@@ -393,7 +392,15 @@ ABI void klog(const char *b, size_t n) {
       __imp_CloseHandle(ev);
     }
     __imp_SetLastError(e);
-  } else if (IsMetal()) {
+    return;
+  }
+#endif
+#ifdef __x86_64__
+  long h;
+  long rax, rdi, rsi, rdx;
+  if ((h = kloghandle()) == -1)
+    return;
+  if (IsMetal()) {
     if (_weaken(_klog_vga)) {
       _weaken(_klog_vga)(b, n);
     }
