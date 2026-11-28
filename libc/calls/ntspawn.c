@@ -21,9 +21,12 @@
 #include "libc/calls/calls.h"
 #include "libc/calls/state.internal.h"
 #include "libc/calls/struct/sigset.internal.h"
+#include "libc/calls/syscall-nt.internal.h"
 #include "libc/calls/syscall_support-nt.internal.h"
 #include "libc/dce.h"
+#include "libc/intrin/getenv.h"
 #include "libc/intrin/strace.h"
+#include "libc/macros.h"
 #include "libc/nt/createfile.h"
 #include "libc/nt/enum/accessmask.h"
 #include "libc/nt/enum/creationdisposition.h"
@@ -61,6 +64,9 @@ struct SpawnBlock {
   char16_t cwd[PATH_MAX];
   char prog[PATH_MAX];
   char interp[PATH_MAX];
+  char16_t loader[1024];
+  char *extravars[16];
+  char origin[sizeof("_COSMO_APE_ORIGIN=") - 1 + PATH_MAX * 3];
 };
 
 textwindows static void *ntspawn_malloc(size_t size) {
@@ -113,6 +119,47 @@ textwindows static bool ntspawn_isape(const char16_t *path16) {
   bool32 ok = ReadFile(fh, buf, 8, &got, 0);
   CloseHandle(fh);
   return ok && got == 8 && IsApeMagic(buf);
+}
+
+// runs the arm64 program of a fat ape natively on an arm64 machine. its
+// x86-64 program would start the loader for arm64 windows too, but only
+// after windows has started it in the emulator, which takes much longer.
+// returns the loader to create the process with, and adds the ape's path
+// to the extra variables, or returns the ape if it must run emulated, or
+// null if it's open for writing, which windows won't run as a program
+textwindows static const char16_t *ntspawn_winarm(struct NtSpawnArgs *a,
+                                                  struct SpawnBlock *sb,
+                                                  char *const **extravars) {
+  static int8_t host;
+  if (!host)
+    host = __winarm_host() ? 1 : -1;
+  if (host < 0 || (a->envp && __getenv((char **)a->envp, "COSMO_EMULATE").s) ||
+      (a->extravars && __getenv((char **)a->extravars, "COSMO_EMULATE").s) ||
+      !__winarm_loader(sb->path, sb->loader))
+    return sb->path;
+  // windows won't start a program that a process has open for writing,
+  // which it notices as it opens the image, but here the image is ours
+  intptr_t fh = CreateFile(sb->path, kNtFileGenericRead,
+                           kNtFileShareRead | kNtFileShareDelete, 0,
+                           kNtOpenExisting, kNtFileAttributeNormal, 0);
+  if (fh == -1 && GetLastError() == kNtErrorSharingViolation)
+    return 0;  // ETXTBSY
+  if (fh != -1)
+    CloseHandle(fh);
+  char *p = stpcpy(sb->origin, "_COSMO_APE_ORIGIN=");
+  if (tprecode16to8(p, sb->origin + sizeof(sb->origin) - p, sb->path).ax >=
+      sb->origin + sizeof(sb->origin) - p - 1)
+    return sb->path;
+  size_t n = 0;
+  while (a->extravars && a->extravars[n])
+    if (++n > ARRAYLEN(sb->extravars) - 2)
+      return sb->path;
+  for (size_t i = 0; i < n; ++i)
+    sb->extravars[i] = a->extravars[i];
+  sb->extravars[n] = sb->origin;
+  sb->extravars[n + 1] = 0;
+  *extravars = sb->extravars;
+  return sb->loader;
 }
 
 textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
@@ -203,7 +250,11 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
   if ((i += __mkntcmdline(sb->cmdline + i, a->argv, 32767 - i, native)) >=
       32767)
     return e2big();
-  if (mkntenvblock(sb->envblock, a->envp, a->extravars, sb->envbuf) == -1)
+  const char16_t *image = sb->path;
+  char *const *extravars = a->extravars;
+  if (!native && !(image = ntspawn_winarm(a, sb, &extravars)))
+    return etxtbsy();
+  if (mkntenvblock(sb->envblock, a->envp, extravars, sb->envbuf) == -1)
     return -1;
 
   // create attribute list
@@ -248,7 +299,7 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
     };
     info.StartupInfo.cb = sizeof(info);
     if (ok) {
-      if (CreateProcess(sb->path, sb->cmdline, 0, 0, true,
+      if (CreateProcess(image, sb->cmdline, 0, 0, true,
                         a->dwCreationFlags | kNtCreateUnicodeEnvironment |
                             kNtExtendedStartupinfoPresent |
                             kNtInheritParentAffinity |
