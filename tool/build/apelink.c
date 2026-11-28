@@ -1619,6 +1619,11 @@ static char *GenerateScriptIfLoaderMachine(char *p, struct Loader *loader) {
   return stpcpy(p, "; then\n");
 }
 
+// ends what main() sets while the shell script extracts the ape loader
+#define kDoneExtracting            \
+  "unset _APE_EXTRACTING_LOADER\n" \
+  "PATH=${ape_path:-$PATH}\n"
+
 static char *FinishGeneratingDosHeader(char *p) {
   p = WRITE16LE(p, 0x1000);  // 10: MZ: lowers upper bound load / 16
   p = WRITE16LE(p, 0xf800);  // 12: MZ: roll greed on bss
@@ -1955,6 +1960,8 @@ int main(int argc, char *argv[]) {
     // loader too, and they'd try to extract it with gzip, which would
     // recurse until the system can't fork anymore. so we set a guard
     // in the environment while extracting, to detect that situation.
+    // it only happens if the os doesn't have commands of its own, since
+    // we prefer those until we're done (see kDoneExtracting)
     if (loaders.n)
       p = stpcpy(p, "if [ -n \"$_APE_EXTRACTING_LOADER\" ]; then\n"
                     "echo \"$0: error: ape loader extraction recursed "
@@ -1965,7 +1972,9 @@ int main(int argc, char *argv[]) {
                     "exit 127\n"
                     "fi\n"
                     "_APE_EXTRACTING_LOADER=1\n"
-                    "export _APE_EXTRACTING_LOADER\n");
+                    "export _APE_EXTRACTING_LOADER\n"
+                    "ape_path=$PATH\n"
+                    "PATH=/usr/bin:/bin:$PATH\n");
 
     // otherwise this is a fresh install so consider the platform
     p = stpcpy(p, "m=$(uname -m 2>/dev/null) || m=x86_64\n");
@@ -2028,7 +2037,7 @@ int main(int argc, char *argv[]) {
         p = stpcpy(p, "exit\n");
         p = stpcpy(p, "fi\n");  // </--assimilate>
       } else {
-        p = stpcpy(p, "unset _APE_EXTRACTING_LOADER\n"
+        p = stpcpy(p, kDoneExtracting
                       "exec \"$o\" \"$@\"\n");
         p = stpcpy(p, "fi\n");  // </GenerateScriptIfMachine>
       }
@@ -2080,7 +2089,7 @@ int main(int argc, char *argv[]) {
           p = stpcpy(p, "exit\n");  // --assimilate
           p = stpcpy(p, "fi\n");
         } else {
-          p = stpcpy(p, "unset _APE_EXTRACTING_LOADER\n"
+          p = stpcpy(p, kDoneExtracting
                         "exec \"$o\" \"$@\"\n");
         }
         p = stpcpy(p, "fi\n");
@@ -2114,7 +2123,7 @@ int main(int argc, char *argv[]) {
           }
           p = stpcpy(p, "chmod 755 \"$t.$$\" ||exit\n"
                         "mv -f \"$t.$$\" \"$t\" ||exit\n");
-          p = stpcpy(p, "unset _APE_EXTRACTING_LOADER\n"
+          p = stpcpy(p, kDoneExtracting
                         "exec \"$t\" \"$o\" \"$@\"\n"
                         "fi\n");  // </if-machine>
           gotsome = true;
@@ -2145,7 +2154,7 @@ int main(int argc, char *argv[]) {
                       "mv -f \"$t.c.$$\" \"$t.c\" ||exit\n"
                       "cc -w -O -o \"$t.$$\" \"$t.c\" ||exit\n"
                       "mv -f \"$t.$$\" \"$t\" ||exit\n"
-                      "unset _APE_EXTRACTING_LOADER\n"
+                      kDoneExtracting
                       "exec \"$t\" \"$o\" \"$@\"\n"
                       "fi\n");  // </if-machine>
         gotsome = true;
@@ -2180,7 +2189,7 @@ int main(int argc, char *argv[]) {
         p = stpcpy(p, " bs=1 2>/dev/null | gzip -dc >\"$t.$$\" ||exit\n"
                       "chmod 755 \"$t.$$\" ||exit\n"
                       "mv -f \"$t.$$\" \"$t\" ||exit\n");
-        p = stpcpy(p, "unset _APE_EXTRACTING_LOADER\n"
+        p = stpcpy(p, kDoneExtracting
                       "exec \"$t\" \"$o\" \"$@\"\n"
                       "fi\n");
         gotsome = true;
@@ -2210,7 +2219,7 @@ int main(int argc, char *argv[]) {
       p = stpcpy(p, " bs=1 2>/dev/null | gzip -dc >\"$t.$$\" ||exit\n"
                     "chmod 755 \"$t.$$\" ||exit\n"
                     "mv -f \"$t.$$\" \"$t\" ||exit\n");
-      p = stpcpy(p, "unset _APE_EXTRACTING_LOADER\n"
+      p = stpcpy(p, kDoneExtracting
                     "exec \"$t\" \"$o\" \"$@\"\n"
                     "fi\n");
       gotsome = true;

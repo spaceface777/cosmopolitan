@@ -591,7 +591,10 @@ ape_disk:
 
 #ifdef APE_IS_SHELL_SCRIPT
 apesh:	.ascii	"\n@\n#'\"\n"			// sixth edition shebang
-	.ascii	"m=$(uname -m 2>/dev/null) || m=x86_64\n"
+//	These commands could be ape executables too, if the user put
+//	ape-based coreutils in $PATH, and need the loader that we're
+//	about to extract. So prefer the ones that came with the OS.
+	.ascii	"m=$(PATH=/usr/bin:/bin:$PATH; uname -m 2>/dev/null) || m=x86_64\n"
 
 	.ascii	"if [ \"$m\" = x86_64 ] || [ \"$m\" = amd64 ]; then\n"
 //	Until all operating systems can be updated to support APE,
@@ -613,7 +616,8 @@ apesh:	.ascii	"\n@\n#'\"\n"			// sixth edition shebang
 	.ascii	    "t=\"${TMPDIR:-${HOME:-.}}/.ape-"
 	.ascii	     APE_VERSION_STR
 	.ascii	     "\"\n"
-	.ascii	    "[ -x \"$t\" ] || {\n"
+	.ascii	    "[ -x \"$t\" ] || (\n"
+	.ascii	      "PATH=/usr/bin:/bin:$PATH\n"
 	.ascii	      "mkdir -p \"${t%/*}\" &&\n"
 	.ascii	      "dd if=\"$o\" of=\"$t.$$\" skip="
 	.shstub	        ape_loader_dd_skip,2
@@ -632,7 +636,7 @@ apesh:	.ascii	"\n@\n#'\"\n"			// sixth edition shebang
 #endif /* SupportsXnu() */
 	.ascii	      "chmod 755 \"$t.$$\"\n"
 	.ascii	      "mv -f \"$t.$$\" \"$t\"\n"
-	.ascii	    "}\n"
+	.ascii	    ")\n"
 	.ascii	    "exec \"$t\" \"$o\" \"$@\"\n"
 	.ascii	  "}\n"
 #endif /* APE_LOADER */
