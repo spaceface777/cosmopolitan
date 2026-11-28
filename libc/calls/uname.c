@@ -157,6 +157,9 @@ int uname(struct utsname *uts) {
     GetBsdStr(CTL_KERN, KERN_OSRELEASE, uts->release);
     GetBsdStr(CTL_KERN, KERN_VERSION, uts->version);
     GetBsdStr(CTL_HW, HW_MACHINE, uts->machine);
+    if (IsXnu() && !strcmp(uts->machine, "arm64")) {
+      strcpy(uts->machine, "aarch64");
+    }
     rc = 0;
   } else if (IsWindows()) {
     stpcpy(uts->sysname, "Windows");
