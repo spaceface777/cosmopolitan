@@ -167,15 +167,10 @@ abi static unsigned OnEarlyWinCrash(struct NtExceptionPointers *ep) {
   __builtin_unreachable();
 }
 
-// main function of windows init process
-// i.e. first process spawned that isn't forked
-abi wontreturn static void WinInit(const char16_t *cmdline) {
-  __oldstack = (intptr_t)__builtin_frame_address(0);
-
+// makes console into utf-8 ansi/xterm style tty
+abi static void WinInitConsole(bool cui) {
   __imp_SetConsoleOutputCP(kNtCpUtf8);
-
-  // make console into utf-8 ansi/xterm style tty
-  if ((intptr_t)v_ntsubsystem == kNtImageSubsystemWindowsCui) {
+  if (cui) {
     __imp_SetConsoleCP(kNtCpUtf8);
     for (int i = 0; i <= 2; ++i) {
       uint32_t m;
@@ -192,6 +187,60 @@ abi wontreturn static void WinInit(const char16_t *cmdline) {
       }
     }
   }
+}
+
+// defines the environment variables unix programs expect
+abi static void WinInitEnviron(char16_t (*buf)[257]) {
+  char16_t *tmp16 = *buf;
+
+  // define $TERM if it's not already present
+  // programs like emacs will stop the world and nag if it's not set
+  if (!HasEnvironmentVariable(u"TERM"))
+    __imp_SetEnvironmentVariableW(u"TERM", u"xterm-256color");
+
+  // define $USER as GetUserName() if not set
+  // Windows doesn't define this environment variable by default
+  uint32_t vsize = 257;
+  if (!HasEnvironmentVariable(u"USER") && __imp_GetUserNameW(buf, &vsize))
+    __imp_SetEnvironmentVariableW(u"USER", tmp16);
+
+  // define $HOME as $HOMEDRIVE$HOMEPATH if not set
+  // Windows doesn't define this environment variable by default
+  uint32_t vlen;
+  if (!HasEnvironmentVariable(u"HOME") &&
+      (vlen = __imp_GetEnvironmentVariableW(u"HOMEDRIVE", tmp16, 257)) < 257 &&
+      (vlen += __imp_GetEnvironmentVariableW(u"HOMEPATH", tmp16 + vlen,
+                                             257 - vlen)) < 257 &&
+      vlen) {
+    __imp_SetEnvironmentVariableW(u"HOME", tmp16);
+  }
+}
+
+// unixifies dos absolute paths in argv
+abi static void WinFixArgv(char **argv) {
+  for (int i = 0; argv[i]; ++i) {
+    if (IsAlpha(argv[i][0]) &&  //
+        argv[i][1] == ':' &&    //
+        (argv[i][2] == '\\' ||  //
+         // the program name is always a path
+         (!i && argv[i][2] == '/'))) {
+      // turn c:/... into /c/...
+      argv[i][1] = argv[i][0];
+      argv[i][0] = '/';
+      // use forward slashes
+      for (int j = 0; argv[i][j]; ++j)
+        if (argv[i][j] == '\\')
+          argv[i][j] = '/';
+    }
+  }
+}
+
+// main function of windows init process
+// i.e. first process spawned that isn't forked
+abi wontreturn static void WinInit(const char16_t *cmdline) {
+  __oldstack = (intptr_t)__builtin_frame_address(0);
+
+  WinInitConsole((intptr_t)v_ntsubsystem == kNtImageSubsystemWindowsCui);
 
   // allocate memory for stack and argument block
   char *stackaddr = (char *)GetStaticStackAddr(0);
@@ -214,52 +263,12 @@ abi wontreturn static void WinInit(const char16_t *cmdline) {
   struct WinArgs *wa =
       (struct WinArgs *)(stackaddr + (stacksize - sizeof(struct WinArgs)));
 
-  // define $TERM if it's not already present
-  // programs like emacs will stop the world and nag if it's not set
-  if (!HasEnvironmentVariable(u"TERM"))
-    __imp_SetEnvironmentVariableW(u"TERM", u"xterm-256color");
-
-  // define $USER as GetUserName() if not set
-  // Windows doesn't define this environment variable by default
-  uint32_t vsize = ARRAYLEN(wa->tmp16);
-  if (!HasEnvironmentVariable(u"USER") &&
-      __imp_GetUserNameW(&wa->tmp16, &vsize))
-    __imp_SetEnvironmentVariableW(u"USER", wa->tmp16);
-
-  // define $HOME as $HOMEDRIVE$HOMEPATH if not set
-  // Windows doesn't define this environment variable by default
-  uint32_t vlen;
-  if (!HasEnvironmentVariable(u"HOME") &&
-      (vlen = __imp_GetEnvironmentVariableW(u"HOMEDRIVE", wa->tmp16,
-                                            ARRAYLEN(wa->tmp16))) <
-          ARRAYLEN(wa->tmp16) &&
-      (vlen += __imp_GetEnvironmentVariableW(u"HOMEPATH", wa->tmp16 + vlen,
-                                             ARRAYLEN(wa->tmp16) - vlen)) <
-          ARRAYLEN(wa->tmp16) &&
-      vlen) {
-    __imp_SetEnvironmentVariableW(u"HOME", wa->tmp16);
-  }
+  WinInitEnviron(&wa->tmp16);
 
   // parse utf-16 command into utf-8 argv array in argument block
   int count = GetDosArgv(cmdline, wa->argblock, ARRAYLEN(wa->argblock),
                          wa->argv, ARRAYLEN(wa->argv));
-
-  // unixify dos absolute paths
-  for (int i = 0; wa->argv[i]; ++i) {
-    if (IsAlpha(wa->argv[i][0]) &&  //
-        wa->argv[i][1] == ':' &&    //
-        (wa->argv[i][2] == '\\' ||  //
-         // the program name is always a path
-         (!i && wa->argv[i][2] == '/'))) {
-      // turn c:/... into /c/...
-      wa->argv[i][1] = wa->argv[i][0];
-      wa->argv[i][0] = '/';
-      // use forward slashes
-      for (int j = 0; wa->argv[i][j]; ++j)
-        if (wa->argv[i][j] == '\\')
-          wa->argv[i][j] = '/';
-    }
-  }
+  WinFixArgv(wa->argv);
 
   // translate utf-16 win32 environment into utf-8 environment variables
   char16_t *env16 = __imp_GetEnvironmentStringsW();
@@ -312,12 +321,9 @@ abi dontinline static bool WinMainCwd(struct CosmoPib *pib) {
 
 __msabi void sys_clock_nanosleep_nt_init(void);
 
-abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
-                    const char *lpCmdLine, int64_t nCmdShow) {
-  const char16_t *cmdline;
-  extern char os asm("__hostos");
-  os = _HOSTWINDOWS;  // madness https://news.ycombinator.com/item?id=21019722
-  __tls_enabled = false;
+// first steps of every windows process, including fork children
+// returns nonzero exit code if the program can't run
+abi static int WinStartEarly(void) {
   __sig_wipe();
   struct NtSystemInfo si;
   __imp_GetSystemInfo(&si);
@@ -327,15 +333,17 @@ abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
   __imp_AddVectoredExceptionHandler(true, (void *)OnEarlyWinCrash);
   if (_weaken(sys_clock_nanosleep_nt_init))
     _weaken(sys_clock_nanosleep_nt_init)();
-  ftrace_enabled(-1);
   if (!IsTiny() && IsWslChimera()) {
     PrintError("error: APE is running on WIN32 inside WSL. You need to run: "
                "sudo sh -c 'echo -1 > /proc/sys/fs/binfmt_misc/WSLInterop'\n");
     return 77 << 8;  // exit(77)
   }
-  if (__winmain_isfork)
-    __builtin_longjmp(__winmain_jmpbuf, 1);
-  kStartTsc = rdtsc();
+  return 0;
+}
+
+// sets up the process information block and standard i/o
+// returns nonzero exit code if the program can't run
+abi static int WinStartProcess(void) {
   struct CosmoPib *pib = __get_pib();
 
   // TODO(jart): do something better to save/restore this
@@ -350,12 +358,28 @@ abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
   if (!WinMainCwd(pib))
     return 9;
   atomic_store_explicit(pib->sigpending, 0, memory_order_release);
-  cmdline = __imp_GetCommandLineW();
-  ftrace_enabled(+1);
   if (_weaken(WinSockInit))
     _weaken(WinSockInit)();
   DeduplicateStdioHandles();
-  WinInit(cmdline);
+  return 0;
+}
+
+abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
+                    const char *lpCmdLine, int64_t nCmdShow) {
+  int rc;
+  extern char os asm("__hostos");
+  os = _HOSTWINDOWS;  // madness https://news.ycombinator.com/item?id=21019722
+  __tls_enabled = false;
+  ftrace_enabled(-1);
+  if ((rc = WinStartEarly()))
+    return rc;
+  if (__winmain_isfork)
+    __builtin_longjmp(__winmain_jmpbuf, 1);
+  kStartTsc = rdtsc();
+  if ((rc = WinStartProcess()))
+    return rc;
+  ftrace_enabled(+1);
+  WinInit(__imp_GetCommandLineW());
 }
 
 #endif
