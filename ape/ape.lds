@@ -400,7 +400,9 @@ SECTIONS {
     __eh_frame_end = .;
   } :Ram
 
-  .data . : {
+  /* ld.lld places a section with an address of its own there as given, and
+     warned that .data, which ALIGN(CACHELINE) below makes 64-aligned, isn't */
+  .data ALIGN(CACHELINE) : {
 /*BEGIN: Read/Write Data */
 /*BEGIN: NT FORK COPYING */
     KEEP(*(.dataprologue))
