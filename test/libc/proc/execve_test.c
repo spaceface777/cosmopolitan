@@ -75,13 +75,13 @@ void SetUp(void) {
     SupportsZiposFexecve = !IsTiny() && __is_linux_3_17() &&
                            stat("/proc/self/fd", &st) == 0 &&
                            S_ISDIR(st.st_mode);
-  } else if (IsNetbsd() || IsWindows()) {
+  } else if (IsNetbsd() || IsWindows() || IsXnu()) {
     SupportsZiposFexecve = !IsTiny();
   }
   // TODO(G4Vi): Confirm if OpenBSD actually has an issue with this, see note in
   // posix_spawn_test.c
   SupportsElf = IsLinux() || IsNetbsd() || IsFreebsd();
-  SupportsFexecve = IsLinux() || IsNetbsd() || IsWindows();
+  SupportsFexecve = IsLinux() || IsNetbsd() || IsWindows() || IsXnu();
 }
 
 TEST(execve, testArgPassing) {
