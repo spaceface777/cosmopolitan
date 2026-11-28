@@ -18,6 +18,7 @@
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #ifndef COSMOPOLITAN_LIBC_NT_NTDLLIMPORT_H_
 #define COSMOPOLITAN_LIBC_NT_NTDLLIMPORT_H_
+#include "ape/idata.internal.h"
 #include "ape/relocations.h"
 #include "libc/macros.h"
 #ifdef __ASSEMBLER__
@@ -39,12 +40,7 @@ __imp_\fn:
 	.asciz	"\fn"
 	.previous
 #elif defined(__aarch64__)
-	.section .data.nt.\fn,"aw",@progbits
-	.globl	__imp_\fn
-	.balign	8
-__imp_\fn:
-	.quad	\name
-	.weak	\name
+	.imp	ntdll,__imp_\fn,\fn
 #endif
 .endm
 
