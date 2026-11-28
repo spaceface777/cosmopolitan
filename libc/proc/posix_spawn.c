@@ -28,10 +28,13 @@
 #include "libc/errno.h"
 #include "libc/intrin/atomic.h"
 #include "libc/intrin/bsf.h"
+#include "libc/intrin/kprintf.h"
 #include "libc/intrin/maps.h"
+#include "libc/intrin/weaken.h"
 #include "libc/proc/posix_spawn.h"
 #include "libc/proc/posix_spawn.internal.h"
 #include "libc/proc/vfork.internal.h"
+#include "libc/runtime/zipos.internal.h"
 #include "libc/sysv/consts/at.h"
 #include "libc/sysv/consts/f.h"
 #include "libc/sysv/consts/o.h"
@@ -46,6 +49,25 @@ static atomic_bool has_vfork;  // i.e. not qemu/wsl/xnu/openbsd
 
 static void posix_spawn_init(void) {
   has_vfork = __has_vfork();
+}
+
+static bool is_zipos_path(const char *path) {
+  struct ZiposUri uri;
+  return _weaken(__zipos_parseuri) && !kisdangerous(path) &&
+         _weaken(__zipos_parseuri)(path, &uri) != -1;
+}
+
+// checks for the things that only a real fork() child can do, since
+// execve() and open() don't support the zip filesystem after vfork()
+static bool needs_zipos(const char *path,
+                        const posix_spawn_file_actions_t *file_actions) {
+  if (is_zipos_path(path))
+    return true;
+  if (file_actions)
+    for (struct _posix_faction *a = *file_actions; a; a = a->next)
+      if (a->action == _POSIX_SPAWN_OPEN && is_zipos_path(a->path))
+        return true;
+  return false;
 }
 
 /**
@@ -190,7 +212,7 @@ errno_t posix_spawn(int *pid, const char *path,
   if (flags & POSIX_SPAWN_USEFORK) {
     use_vfork = false;
   } else if (IsWindows()) {
-    use_vfork = true;
+    use_vfork = !needs_zipos(path, file_actions);
   } else {
     cosmo_once(&once, posix_spawn_init);
     use_vfork = atomic_load_explicit(&has_vfork, memory_order_acquire);

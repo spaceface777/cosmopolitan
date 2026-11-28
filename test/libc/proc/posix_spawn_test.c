@@ -348,6 +348,18 @@ TEST(posix_spawn, sigchld) {
   ASSERT_SYS(0, 0, sigprocmask(SIG_SETMASK, &oldmask, 0));
 }
 
+TEST(posix_spawn, zipos) {
+  if (!IsWindows())
+    return;  // unix has never supported this
+  int ws, pid;
+  char *args[] = {"/zip/life", NULL};
+  char *envs[] = {NULL};
+  ASSERT_EQ(0, posix_spawn(&pid, args[0], NULL, NULL, args, envs));
+  ASSERT_NE(-1, waitpid(pid, &ws, 0));
+  ASSERT_TRUE(WIFEXITED(ws));
+  ASSERT_EQ(42, WEXITSTATUS(ws));
+}
+
 TEST(posix_spawn, sigchld_vfork) {
   posix_spawnattr_t sa;
   struct sigaction newsa, oldsa;
