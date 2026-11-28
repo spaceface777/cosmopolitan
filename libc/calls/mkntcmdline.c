@@ -77,6 +77,14 @@ textwindows static bool LooksLikeCosmoDrivePath(const char *s) {
 // @asyncsignalsafe
 textwindows size_t mkntcmdline(char16_t *cmdline, char *const argv[],
                                size_t size) {
+  return __mkntcmdline(cmdline, argv, size, true);
+}
+
+// Same, but `/c/...` arguments become `c:\...` only if `native`. A
+// cosmo program reads them as they are, and the conversion would also
+// change the `:` and `/` of arguments that aren't paths, e.g. `sh -c`.
+textwindows size_t __mkntcmdline(char16_t *cmdline, char *const argv[],
+                                 size_t size, bool native) {
   char *arg;
   int slashes, n;
   bool needsquote;
@@ -85,7 +93,7 @@ textwindows size_t mkntcmdline(char16_t *cmdline, char *const argv[],
   for (k = i = 0; argv[i]; ++i) {
     if (i)
       APPEND(u' ');
-    if (LooksLikeCosmoDrivePath(argv[i]) &&
+    if (native && LooksLikeCosmoDrivePath(argv[i]) &&
         strlcpy(argbuf, argv[i], PATH_MAX) < PATH_MAX) {
       mungentpath(argbuf);
       arg = argbuf;
