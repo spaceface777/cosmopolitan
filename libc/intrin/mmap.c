@@ -1877,13 +1877,23 @@ void *cosmo_mremap(void *old_addr, size_t old_size, size_t new_size, int flags,
     new_addr = va_arg(ap, void *);
     va_end(ap);
   }
+  // make the old interval dangerous before the system call, as munmap()
+  // does: once mremap() returns, the kernel may already have handed its
+  // pages to another thread, whose mmap() (or dlmalloc's rseq slab) has
+  // marked them alive. unmarking them afterwards would leave live memory
+  // that kisdangerous() calls unmapped, so every system call given a
+  // pointer into it would fail with EFAULT
+  bool aligned = !((uintptr_t)old_addr & (__pagesize - 1));
+  bool was_alive = aligned && !kisdangerous(old_addr);
+  if (aligned)
+    __maps_unmark(old_addr, old_size);
   BLOCK_SIGNALS;
   res = __mremap(old_addr, old_size, new_size, flags, new_addr);
   ALLOW_SIGNALS;
   if (res != MAP_FAILED) {
-    if (old_addr != res)
-      __maps_unmark(old_addr, old_size);
     __maps_mark(res, new_size);
+  } else if (was_alive) {
+    __maps_mark(old_addr, old_size);
   }
   STRACE("mremap(%p, %'zu, %'zu, %s, %p) → %p% m (%'zu bytes total)", old_addr,
          old_size, new_size, DescribeMremapFlags(flags), new_addr, res,
