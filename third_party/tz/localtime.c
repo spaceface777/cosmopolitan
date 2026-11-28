@@ -39,6 +39,12 @@
 /*LINTLIBRARY*/
 
 __static_yoink("zipos");
+#if __has_include("third_party/tz/zoneinfo.inc")
+// every zone, generated with zoneinfo.mk. By a macro, which mkdeps doesn't follow: it would
+// require the file in a tree without it. BUILD.mk adds the dependency when it's there
+#define ZONEINFO_INC "third_party/tz/zoneinfo.inc"
+#include ZONEINFO_INC
+#endif
 
 __static_yoink("usr/share/zoneinfo/");
 __static_yoink("usr/share/zoneinfo/GMT"); // Greenwich Mean Time (UTC +0)
