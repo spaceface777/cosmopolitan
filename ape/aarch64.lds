@@ -293,7 +293,10 @@ SECTIONS {
   .ARM.attributes     0 : { KEEP(*(.ARM.attributes)) KEEP(*(.gnu.attributes)) }
   .note.gnu.arm.ident 0 : { KEEP(*(.note.gnu.arm.ident)) }
 
-  .zip 0 : {
+  /* INFO: never loaded. ld.lld gives an empty output section the flags of
+     the one before it, and .zip's symbol assignments keep it: after .bss,
+     with no debug sections, it became allocated at address 0 */
+  .zip 0 (INFO) : {
     KEEP(*(.zip.file))
     __zip_cdir_start = .;
     KEEP(*(.zip.cdir))
