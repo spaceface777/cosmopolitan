@@ -88,6 +88,9 @@
   "             if no ape loaders are specified then your\n"   \
   "             executable will self-modify its header on\n"   \
   "             the first run, to use the platform format\n"   \
+  "             (a universal mach-o loader, x86-64 + arm64,\n" \
+  "             is the xnu loader for every cpu: it is what\n" \
+  "             gets installed, whichever cpu runs the ape)\n" \
   "\n"                                                         \
   "  -k KERNEL  test for maching kernel name [repeatable]\n"   \
   "             when set, the shell script for subsequent\n"   \
@@ -218,6 +221,7 @@ struct Loader {
   int os;
   int machine;
   bool used;
+  bool universal;
   void *map;
   size_t size;
   const char *path;
@@ -989,6 +993,13 @@ static struct Input *GetInput(int machine) {
 
 static struct Loader *GetLoader(int machine, int os) {
   int i;
+  if (os == _HOSTXNU && (machine == EM_NEXGEN32E || machine == EM_AARCH64)) {
+    for (i = 0; i < loaders.n; ++i) {
+      if (loaders.p[i].universal) {
+        return loaders.p + i;
+      }
+    }
+  }
   for (i = 0; i < loaders.n; ++i) {
     if ((loaders.p[i].os & os) && loaders.p[i].machine == machine) {
       return loaders.p + i;
@@ -1087,6 +1098,48 @@ static void GetOpts(int argc, char *argv[]) {
   }
 }
 
+// A universal mach-o ape loader has an x86-64 and an arm64 slice. Xnu
+// runs the slice for the cpu, and Rosetta the x86-64 one in a process
+// that it translates, so the one file that an ape installs as the ape
+// loader at $TMPDIR/.ape-x.y serves every program, native or not. One
+// cpu's loader there would start every later ape on that cpu instead.
+static void OpenUniversalLoader(struct Loader *ldr) {
+  size_t i, n;
+  int have = 0;
+  unsigned char *p = ldr->map;
+  for (struct Loader *q = loaders.p; q < ldr; ++q) {
+    if (q->universal) {
+      Die(ldr->path, "there can be only one universal ape loader");
+    }
+  }
+  n = READ32BE(p + 4);
+  if (!n || 8 + n * 20 > ldr->size) {
+    Die(ldr->path, "corrupt universal mach-o ape loader");
+  }
+  for (i = 0; i < n; ++i) {
+    unsigned char *a = p + 8 + i * 20;
+    uint64_t cpu = READ32BE(a), off = READ32BE(a + 8), size = READ32BE(a + 12);
+    if (off + size > ldr->size || size < sizeof(struct MachoHeader) ||
+        READ32LE(p + off) != 0xFEEDFACE + 1 || READ32LE(p + off + 4) != cpu) {
+      Die(ldr->path, "universal mach-o ape loader has a corrupt slice");
+    }
+    if (cpu == MAC_CPU_NEXGEN32E) {
+      have |= 1;
+    } else if (cpu == MAC_CPU_ARM64) {
+      have |= 2;
+    }
+  }
+  if (have != 3) {
+    Die(ldr->path, "universal mach-o ape loader lacks x86-64 or arm64");
+  }
+  if (macos_silicon_loader_source_path) {
+    Die(ldr->path, "a universal ape loader replaces the -M source code");
+  }
+  ldr->os = _HOSTXNU;
+  ldr->machine = EM_NONE;
+  ldr->universal = true;
+}
+
 static void OpenLoader(struct Loader *ldr) {
   int fd;
   Elf64_Ehdr *elf;
@@ -1110,6 +1163,8 @@ static void OpenLoader(struct Loader *ldr) {
     if (ldr->machine == EM_NEXGEN32E && FindLoaderEmbeddedMachoHeader(ldr)) {
       ldr->os |= _HOSTXNU;
     }
+  } else if (ldr->size >= 8 && READ32BE(ldr->map) == 0xCAFEBABE) {
+    OpenUniversalLoader(ldr);
   } else if (READ32LE(ldr->map) == 0xFEEDFACE + 1) {
     macho = (struct MachoHeader *)ldr->map;
     if (macho->arch == MAC_CPU_NEXGEN32E) {
@@ -2259,8 +2314,49 @@ int main(int argc, char *argv[]) {
         break;
       }
 
+      // output the universal mach-o ape loader binary, for the cpus of
+      // the inputs: one block, since it has one offset to patch in.
+      struct Loader *universal = 0;
+      for (i = 0; i < loaders.n; ++i) {
+        if (loaders.p[i].universal) {
+          universal = loaders.p + i;
+          break;
+        }
+      }
+      if (universal) {
+        const char *cond = "if";
+        for (i = 0; i < inputs.n; ++i) {
+          int machine = inputs.p[i].elf->e_machine;
+          if (machine == EM_NEXGEN32E) {
+            p = stpcpy(stpcpy(p, cond), " [ \"$m\" = x86_64 ] || [ \"$m\" = amd64 ]");
+            cond = " ||";
+          } else if (machine == EM_AARCH64) {
+            p = stpcpy(stpcpy(p, cond), " [ \"$m\" = aarch64 ] || [ \"$m\" = arm64 ]");
+            cond = " ||";
+          }
+        }
+        if (*cond == ' ') {
+          universal->used = true;
+          p = stpcpy(p, "; then\n"
+                        "/bin/mkdir -p \"${t%/*}\" ||exit\n"
+                        "/bin/dd if=\"$o\"");
+          p = stpcpy(p, " skip=");
+          universal->ddarg_skip1 = p;
+          p = GenerateDecimalOffsetRelocation(p);
+          p = stpcpy(p, " count=");
+          universal->ddarg_size1 = p;
+          p = GenerateDecimalOffsetRelocation(p);
+          p = stpcpy(p, " bs=1 2>/dev/null | \"$ape_gzip\" -dc >\"$t.$$\" ||exit\n"
+                        "/bin/chmod 755 \"$t.$$\" ||exit\n"
+                        "/bin/mv -f \"$t.$$\" \"$t\" ||exit\n"
+                        "exec \"$t\" \"$o\" \"$@\"\n"
+                        "fi\n");
+          gotsome = true;
+        }
+      }
+
       // output mach-o ape loader binary
-      for (i = 0; i < inputs.n; ++i) {
+      for (i = 0; i < inputs.n && !universal; ++i) {
         struct Loader *loader;
         struct Input *in = inputs.p + i;
         if ((loader = GetLoader(in->elf->e_machine, _HOSTXNU))) {
@@ -2363,7 +2459,7 @@ int main(int argc, char *argv[]) {
     }
     for (i = 0; i < loaders.n; ++i) {
       struct Loader *loader = loaders.p + i;
-      if (loader->used) {
+      if (loader->used || loader->universal) {
         continue;
       }
       loader->used = true;
