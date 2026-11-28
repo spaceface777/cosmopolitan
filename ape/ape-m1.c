@@ -668,6 +668,47 @@ fail:
   return -1;
 }
 
+/* xnu names a process after the file that it executes, this loader, so
+   top, ps -c and Activity Monitor showed every ape program as the loader.
+   the ape prologue and cosmo's execve() run $TMPDIR/.ape-1.12.d/NAME, a
+   clone of the loader named after the program, when there is one. this
+   makes it, when the loader runs a program under another name: an apfs
+   clone (free), else a copy. the next run of a program of that name, from
+   any directory, is named after it */
+static void MakeNamedLoader(const char *self, const char *exe) {
+  int in, out, rc;
+  char path[PATHSIZE], tmp[PATHSIZE + 24], *q;
+  const char *name = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;
+  const char *have = self && strrchr(self, '/') ? strrchr(self, '/') + 1 : self;
+  /* a loader named NAME.ape runs NAME (see GetIndirectOffset), so a
+     program named that way, such as package.ape, can't have a clone */
+  if (!have || !*name || *name == '.' || !strcmp(have, name) ||
+      GetIndirectOffset(name))
+    return;
+  if (!(q = getenv("TMPDIR")) || !*q ||
+      strlen(q) + strlen(name) > sizeof(path) - 64)
+    return;
+  q = stpcpy(stpcpy(path, q), "/.ape-1.12.d");
+  mkdir(path, 0700);
+  stpcpy(stpcpy(q, "/"), name);
+  if (!access(path, X_OK)) return;
+  Utoa(stpcpy(stpcpy(tmp, path), "."), getpid());
+  if (clonefile(self, tmp, 0)) {
+    if ((in = open(self, O_RDONLY | O_CLOEXEC)) < 0) return;
+    out = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0755);
+    rc = out < 0 || fcopyfile(in, out, 0, COPYFILE_DATA);
+    if (out >= 0) close(out);
+    close(in);
+    if (rc) {
+      unlink(tmp);
+      return;
+    }
+  }
+  chmod(tmp, 0755);
+  removexattr(tmp, "com.apple.quarantine", 0);
+  if (rename(tmp, path)) unlink(tmp);
+}
+
 /* maps the executable segment [off,off+size) of fd at addr from the
    file, so that its pages are read on demand and shared between all
    processes running the program, instead of copying it into private
@@ -1368,6 +1409,7 @@ int main(int argc, char **argv, char **envp) {
     Pexit(exe, 0, "too small");
   }
   pe = ebuf->buf + rc;
+  MakeNamedLoader(self_path, exe);
 
   /* generate some hard random data */
   if ((rc = sys_getentropy(M->rando, sizeof(M->rando))) < 0) {

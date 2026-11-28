@@ -70,3 +70,4 @@ for x in .ape \
 done
 # the x86-64 loader that x86-64 apes extracted on macos before they carried a universal one
 rm -f ~/.ape-1.12-x86_64 "${TMPDIR:-/tmp}/.ape-1.12-x86_64"
+rm -rf "${TMPDIR:-/tmp}/.ape-1.12.d"
