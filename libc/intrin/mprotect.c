@@ -62,6 +62,27 @@ static int __mprotect_chunk(char *addr, size_t size, int prot, bool iscow) {
   return rc;
 }
 
+// copies tracking state of map to a new fragment of it
+static void __mprotect_fragment(struct Map *frag, const struct Map *map) {
+  frag->off = map->off;
+  frag->prot = map->prot;
+  frag->flags = map->flags;
+  frag->iscow = map->iscow;
+  frag->readonlyfile = map->readonlyfile;
+  frag->placed = map->placed;
+  frag->isview = map->isview;
+  frag->written = map->written;
+  frag->viewprot = map->viewprot;
+}
+
+// any range of private memory in a placeholder reservation can be freed
+// so it doesn't need to remember where its windows allocation started
+static intptr_t __mprotect_subregion(const struct Map *map) {
+  if (map->placed && !map->isview)
+    return MAPS_VIRTUAL;
+  return MAPS_SUBREGION;
+}
+
 int __mprotect(char *addr, size_t size, int prot) {
 
   // unix checks prot before checking size
@@ -99,6 +120,7 @@ int __mprotect(char *addr, size_t size, int prot) {
       // change protection status of pages
       if (!__mprotect_chunk(map_addr, map_size, prot, map->iscow)) {
         map->prot = prot;
+        map->written |= !!(prot & PROT_WRITE);
       } else {
         rc = -1;
       }
@@ -108,18 +130,16 @@ int __mprotect(char *addr, size_t size, int prot) {
       size_t right = map_size - left;
       struct Map *leftmap;
       if ((leftmap = __maps_alloc())) {
-        if (!__mprotect_chunk(map_addr, left, prot, false)) {
+        if (!__mprotect_chunk(map_addr, left, prot, map->iscow)) {
+          __mprotect_fragment(leftmap, map);
           leftmap->addr = map_addr;
           leftmap->size = left;
           leftmap->prot = prot;
-          leftmap->off = map->off;
-          leftmap->flags = map->flags;
-          leftmap->iscow = map->iscow;
-          leftmap->readonlyfile = map->readonlyfile;
+          leftmap->written |= !!(prot & PROT_WRITE);
           leftmap->hand = map->hand;
           map->addr += left;
           map->size = right;
-          map->hand = MAPS_SUBREGION;
+          map->hand = __mprotect_subregion(map);
           if (!(map->flags & MAP_ANONYMOUS))
             map->off += left;
           tree_insert(&__maps.maps, &leftmap->tree, __maps_compare);
@@ -138,19 +158,16 @@ int __mprotect(char *addr, size_t size, int prot) {
       size_t right = map_addr + map_size - addr;
       struct Map *leftmap;
       if ((leftmap = __maps_alloc())) {
-        if (!__mprotect_chunk(map_addr + left, right, prot, false)) {
+        if (!__mprotect_chunk(map_addr + left, right, prot, map->iscow)) {
+          __mprotect_fragment(leftmap, map);
           leftmap->addr = map_addr;
           leftmap->size = left;
-          leftmap->off = map->off;
-          leftmap->prot = map->prot;
-          leftmap->flags = map->flags;
-          leftmap->iscow = map->iscow;
-          leftmap->readonlyfile = map->readonlyfile;
           leftmap->hand = map->hand;
           map->addr += left;
           map->size = right;
           map->prot = prot;
-          map->hand = MAPS_SUBREGION;
+          map->written |= !!(prot & PROT_WRITE);
+          map->hand = __mprotect_subregion(map);
           if (!(map->flags & MAP_ANONYMOUS))
             map->off += left;
           tree_insert(&__maps.maps, &leftmap->tree, __maps_compare);
@@ -172,24 +189,21 @@ int __mprotect(char *addr, size_t size, int prot) {
       if ((leftmap = __maps_alloc())) {
         struct Map *midlmap;
         if ((midlmap = __maps_alloc())) {
-          if (!__mprotect_chunk(map_addr + left, middle, prot, false)) {
+          if (!__mprotect_chunk(map_addr + left, middle, prot, map->iscow)) {
+            __mprotect_fragment(leftmap, map);
             leftmap->addr = map_addr;
             leftmap->size = left;
-            leftmap->off = map->off;
-            leftmap->prot = map->prot;
-            leftmap->flags = map->flags;
-            leftmap->iscow = map->iscow;
-            leftmap->readonlyfile = map->readonlyfile;
             leftmap->hand = map->hand;
+            __mprotect_fragment(midlmap, map);
             midlmap->addr = map_addr + left;
             midlmap->size = middle;
             midlmap->off = (map->flags & MAP_ANONYMOUS) ? 0 : map->off + left;
             midlmap->prot = prot;
-            midlmap->flags = map->flags;
-            midlmap->hand = MAPS_SUBREGION;
+            midlmap->written |= !!(prot & PROT_WRITE);
+            midlmap->hand = __mprotect_subregion(map);
             map->addr += left + middle;
             map->size = right;
-            map->hand = MAPS_SUBREGION;
+            map->hand = __mprotect_subregion(map);
             if (!(map->flags & MAP_ANONYMOUS))
               map->off += left + middle;
             tree_insert(&__maps.maps, &leftmap->tree, __maps_compare);
