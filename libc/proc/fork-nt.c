@@ -17,6 +17,7 @@
 │ PERFORMANCE OF THIS SOFTWARE.                                                │
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include "libc/assert.h"
+#include "ape/sections.internal.h"
 #include "libc/calls/flocks.h"
 #include "libc/calls/internal.h"
 #include "libc/calls/sig.internal.h"
@@ -36,6 +37,7 @@
 #include "libc/limits.h"
 #include "libc/macros.h"
 #include "libc/mem/alloca.h"
+#include "libc/nt/enum/context.h"
 #include "libc/nt/enum/creationdisposition.h"
 #include "libc/nt/enum/filemapflags.h"
 #include "libc/nt/enum/memflags.h"
@@ -46,8 +48,14 @@
 #include "libc/nt/events.h"
 #include "libc/nt/files.h"
 #include "libc/nt/memory.h"
+#include "libc/nt/nt/loader.h"
+#include "libc/nt/ntdll.h"
 #include "libc/nt/process.h"
 #include "libc/nt/runtime.h"
+#include "libc/nt/struct/context.h"
+#include "libc/nt/struct/ldr.h"
+#include "libc/nt/struct/ldrdatatableentry.h"
+#include "libc/nt/struct/memorybasicinformation.h"
 #include "libc/nt/struct/processinformation.h"
 #include "libc/nt/struct/startupinfo.h"
 #include "libc/nt/thread.h"
@@ -57,13 +65,15 @@
 #include "libc/runtime/internal.h"
 #include "libc/runtime/runtime.h"
 #include "libc/runtime/symbols.internal.h"
+#include "libc/runtime/winarm.internal.h"
+#include "libc/str/str.h"
 #include "libc/sysv/consts/map.h"
 #include "libc/sysv/consts/prot.h"
 #include "libc/sysv/consts/sig.h"
 #include "libc/sysv/errfuns.h"
 #include "libc/sysv/pib.h"
 #include "libc/thread/tls.h"
-#if SupportsWindows() && defined(__x86_64__)
+#if SupportsWindows()
 
 extern long __klog_handle;
 extern bool __winmain_isfork;
@@ -111,7 +121,7 @@ textwindows static void sys_fork_nt_child(void) {
   __klog_handle = 0;
   __tls_index = __imp_TlsAlloc();
   __set_tls_win32(__winmain_tib);
-  __tls_enabled = true;
+  __tls_enabled_set(true);
 
   // forget posix advisory locks
   if (_weaken(__flocks_wipe))
@@ -130,6 +140,10 @@ textwindows static void sys_fork_nt_child(void) {
         __maps.count -= 1;
         __maps_free(map);
       }
+#ifdef __aarch64__
+      // our image is private memory now (see sys_fork_nt_image)
+      map->iscow = false;
+#endif
       continue;
     }
 
@@ -311,6 +325,116 @@ textwindows static bool sys_fork_nt_placed(int64_t proc) {
   return true;
 }
 
+#ifdef __aarch64__
+
+// an aarch64 program's pe image is the ape loader, which maps the
+// program and starts it. the parent copies the program's image into the
+// child along with the rest of its memory, and starts the child at
+// __winarm_fork_child() instead of the loader's entry. the child needs
+// none of the loader's memory, since cosmo() copied what it handed us
+
+static textwindows bool sys_fork_nt_arm_fail(const char *what, void *addr) {
+  STRACE("fork() %s(%p) failed w/ win32 error %u", what, addr, GetLastError());
+  return false;
+}
+
+static textwindows char *sys_fork_nt_peb(void) {
+  char *teb;
+  __asm__("mov\t%0,x18" : "=r"(teb));
+  return *(char **)(teb + 0x60);  // ProcessEnvironmentBlock
+}
+
+// records the dlls we've loaded, which the child loads again, since our
+// import slots point into them (see __winarm_fork_child). the caller
+// holds the loader lock until our memory is copied, so no thread loads
+// a dll that the child wouldn't know about
+static textwindows bool sys_fork_nt_dlls(void) {
+  struct WinArmForkDlls *d = &__winarm_fork_dlls;
+  char *peb = sys_fork_nt_peb();
+  char *exe = *(char **)(peb + 0x10);  // ImageBaseAddress, the ape loader
+  struct NtLdr *ldr = *(struct NtLdr **)(peb + 0x18);
+  struct NtLinkedList *head = &ldr->InLoadOrderModuleList;
+  size_t used = 0;
+  d->n = 0;
+  for (struct NtLinkedList *e = head->Next; e != head; e = e->Next) {
+    struct NtLdrDataTableEntry *m = (struct NtLdrDataTableEntry *)e;
+    if (m->DllBase == exe)
+      continue;
+    size_t n = m->FullDllName.Length / sizeof(char16_t);
+    if (d->n == ARRAYLEN(d->base) || used + n + 1 > ARRAYLEN(d->paths))
+      return false;
+    memcpy(d->paths + used, m->FullDllName.Data, n * sizeof(char16_t));
+    d->paths[used + n] = 0;
+    d->base[d->n] = m->DllBase;
+    d->path[d->n++] = used;
+    used += n + 1;
+  }
+  return true;
+}
+
+// copies our image, which the child's ape loader would have mapped, as
+// private memory: the loader doesn't keep the file's section, which we
+// would need to map views of it into the child. the loader leaves the
+// pages between segments unmapped, so we only copy what's committed.
+// reservations must be 64kb aligned, commits needn't
+static textwindows bool sys_fork_nt_image(int64_t proc) {
+  char *lo = (char *)__executable_start;
+  char *hi = (char *)(((uintptr_t)_end + __pagesize - 1) & -__pagesize);
+  if (!VirtualAllocEx(proc, lo, hi - lo, kNtMemReserve, kNtPageNoaccess))
+    return sys_fork_nt_arm_fail("VirtualAllocEx", lo);
+  struct Map *map;
+  if (!(map = __maps_floor(lo)))
+    map = __maps_first();
+  for (; map && map->addr < hi; map = __maps_next(map)) {
+    if (map->addr < lo)
+      continue;
+    char *p = map->addr;
+    char *e = p + ((map->size + __pagesize - 1) & -__pagesize);
+    while (p < e) {
+      uint32_t old;
+      struct NtMemoryBasicInformation mi;
+      if (!VirtualQuery(p, &mi, sizeof(mi)))
+        return sys_fork_nt_arm_fail("VirtualQuery", p);
+      char *q = (char *)mi.BaseAddress + mi.RegionSize;
+      if (q > e)
+        q = e;
+      if (mi.State == kNtMemCommit) {
+        if (!VirtualAllocEx(proc, p, q - p, kNtMemCommit, kNtPageReadwrite))
+          return sys_fork_nt_arm_fail("VirtualAllocEx", p);
+        bool hidden = !(map->prot & PROT_READ);
+        if (hidden && !VirtualProtect(p, q - p, kNtPageReadonly, &old))
+          return sys_fork_nt_arm_fail("VirtualProtect", p);
+        bool ok = !!WriteProcessMemory(proc, p, p, q - p, 0);
+        if (hidden)
+          VirtualProtect(p, q - p, old, &old);
+        if (!ok)
+          return sys_fork_nt_arm_fail("WriteProcessMemory", p);
+        if (!VirtualProtectEx(proc, p, q - p, __prot2nt(map->prot, false),
+                              &old))
+          return sys_fork_nt_arm_fail("VirtualProtectEx", p);
+        if (map->prot & PROT_EXEC)
+          NtFlushInstructionCache(proc, p, q - p);
+      }
+      p = q;
+    }
+  }
+  return true;
+}
+
+// RtlUserThreadStart() calls the function in x0 once kernel32 is loaded
+static textwindows bool sys_fork_nt_entry(int64_t thread) {
+  struct NtContext nc;
+  nc.ContextFlags = kNtContextInteger;
+  if (!GetThreadContext(thread, &nc))
+    return sys_fork_nt_arm_fail("GetThreadContext", 0);
+  nc.X0 = (uintptr_t)__winarm_fork_child;
+  if (!SetThreadContext(thread, &nc))
+    return sys_fork_nt_arm_fail("SetThreadContext", 0);
+  return true;
+}
+
+#endif /* __aarch64__ */
+
 textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
 
   // allocate process object
@@ -363,6 +487,15 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   // let's go
   bool ok = true;
 
+#ifdef __aarch64__
+  uint32_t lockstate;
+  uintptr_t lockcookie;
+  ok = ok && !LdrLockLoaderLock(0, &lockstate, &lockcookie);
+  bool locked = ok;
+  ok = ok && sys_fork_nt_dlls();
+  ok = ok && sys_fork_nt_image(procinfo.hProcess);
+#endif
+
   // copy memory manager maps
   for (struct MapSlab *slab =
            atomic_load_explicit(&__maps.slabs, memory_order_acquire);
@@ -382,6 +515,10 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   for (struct Map *map = __maps_first(); map; map = __maps_next(map)) {
     if (map->placed)
       continue;  // see sys_fork_nt_placed()
+#ifdef __aarch64__
+    if ((char *)__executable_start <= map->addr && map->addr < (char *)_end)
+      continue;  // see sys_fork_nt_image()
+#endif
     if ((map->flags & MAP_TYPE) == MAP_SHARED)
       continue;  // shared memory doesn't need to be copied to subprocess
     if ((map->flags & MAP_NOFORK) && (map->flags & MAP_TYPE) != MAP_FILE)
@@ -442,6 +579,11 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   }
 
   // set process loose
+#ifdef __aarch64__
+  if (locked)
+    LdrUnlockLoaderLock(0, lockcookie);
+  ok = ok && sys_fork_nt_entry(procinfo.hThread);
+#endif
   ok = ok && ResumeThread(procinfo.hThread) != -1u;
   ok &= !!CloseHandle(procinfo.hThread);
 
@@ -488,11 +630,4 @@ textwindows int sys_fork_nt(void) {
   return rc;
 }
 
-#elif SupportsWindows()
-
-// TODO(winarm64): the parent builds the child's memory from outside
-textwindows int sys_fork_nt(void) {
-  return enosys();
-}
-
-#endif /* __x86_64__ */
+#endif /* SupportsWindows() */
