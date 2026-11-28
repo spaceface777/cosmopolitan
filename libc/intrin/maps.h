@@ -21,7 +21,9 @@ COSMOPOLITAN_C_START_
 /* when map->hand is MAPS_SUBREGION it means that an allocation has been
    broken into multiple fragments by mprotect(). the first fragment must
    be set to MAPS_VIRTUAL or your CreateFileMapping() handle. your frags
-   must be perfectly contiguous in memory and should have the same flags */
+   must be perfectly contiguous in memory and should have the same flags.
+   private memory in a placeholder reservation never uses MAPS_SUBREGION
+   since any range of it may be released; only its views need a head. */
 #define MAPS_SUBREGION -3
 
 /* indicates an allocation was created by VirtualAlloc() and so munmap()
@@ -32,6 +34,9 @@ COSMOPOLITAN_C_START_
    that win32 allocated, e.g. a CreateThread() stack. if this is used on
    MAP_FILE memory, then it's assumed to be part of the executable image */
 #define MAP_NOFORK 0x10000000
+
+/* most placeholder reservations mmap() makes on windows; see mmap.c */
+#define MAPS_RESV_MAX 256
 
 /* if true, mmap(0) will auto-assign sparse addresses which helps mremap */
 #define MMAP_IS_SPARSE (IsXnu() || IsFreebsd() || IsOpenbsd() || IsWindows())
@@ -54,6 +59,10 @@ struct Map {
   bool iscow;        /* windows nt only */
   bool readonlyfile; /* windows nt only */
   unsigned visited;  /* checks and fork */
+  bool placed;       /* windows nt only: lies in a placeholder reservation */
+  bool isview;       /* windows nt only: part of a view of a section */
+  bool written;      /* windows nt only: was writable at some point */
+  unsigned viewprot; /* windows nt only: page protection view was made with */
   intptr_t hand;     /* windows nt only */
   union {
     struct Tree tree;
@@ -64,6 +73,12 @@ struct Map {
 struct MapSlab {
   struct MapSlab *next;
   atomic_size_t used;
+};
+
+struct MapsResv {
+  char *addr;  /* 64kb aligned */
+  size_t size; /* 64kb aligned */
+  bool keep;   /* if false, released when it holds no maps */
 };
 
 struct MapPageTable {
@@ -93,6 +108,9 @@ struct Maps {
   size_t pages;
   struct Map stack;
   struct Map guard;
+  char *arena_low;
+  int resvs;
+  struct MapsResv resv[MAPS_RESV_MAX];
   union {
     struct MapSlab slab1[1];
     _Alignas(void *) char slab1memory[MAPS_SLAB_SIZE];
@@ -129,6 +147,7 @@ uint64_t __maps_hash(uint64_t);
 void *__maps_randaddr(void);
 void *__maps_balloc(size_t);
 uint64_t __maps_rand(void);
+struct MapsResv *__maps_resv(const char *);
 
 #if MMAP_DEBUG
 #define __maps_held()                                 \

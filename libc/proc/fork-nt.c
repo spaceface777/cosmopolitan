@@ -133,6 +133,46 @@ textwindows static void sys_fork_nt_child(void) {
       continue;
     }
 
+    // parent recreated our placeholder memory already, except views of
+    // shared sections, for which it left us a placeholder of their size
+    if (map->placed) {
+      if (!map->isview || (map->flags & MAP_TYPE) != MAP_SHARED) {
+        // private memory and copy-on-write views became private memory
+        map->isview = false;
+        map->iscow = false;
+        map->hand = MAPS_VIRTUAL;
+      } else if (map->hand != MAPS_SUBREGION) {
+        struct Map *last = map, *m2;
+        while ((m2 = __maps_next(last)) && m2->isview &&
+               m2->hand == MAPS_SUBREGION)
+          last = m2;
+        // a file's section may end before the page does
+        char *end = last->addr + last->size;
+        // like ViewOrDie(), the inherited handle may not grant execute
+        while (!MapViewOfFile3(map->hand, -1, map->addr, map->off,
+                               end - map->addr, kNtMemReplacePlaceholder,
+                               map->viewprot, 0, 0)) {
+          if (GetLastError() != kNtErrorAccessDenied)
+            AbortFork("MapViewOfFile3", map->addr);
+          if (map->viewprot == kNtPageExecuteReadwrite)
+            map->viewprot = kNtPageReadwrite;
+          else if (map->viewprot == kNtPageExecuteRead)
+            map->viewprot = kNtPageReadonly;
+          else
+            AbortFork("MapViewOfFile3", map->addr);
+        }
+        for (m2 = map;; m2 = __maps_next(m2)) {
+          unsigned old_protect;
+          if (!VirtualProtect(m2->addr, (m2->size + __pagesize - 1) & -__pagesize,
+                              __prot2nt(m2->prot, false), &old_protect))
+            AbortFork("VirtualProtect", m2->addr);
+          if (m2 == last)
+            break;
+        }
+      }
+      continue;
+    }
+
     // private maps already copied/protected to child by parent
     if ((map->flags & MAP_TYPE) != MAP_SHARED) {
       // it's not copy-on-write anymore
@@ -191,6 +231,84 @@ textwindows static void sys_fork_nt_child(void) {
   __get_pib()->fds.p[0].handle = GetStdHandle(kNtStdInputHandle);
   __get_pib()->fds.p[1].handle = GetStdHandle(kNtStdOutputHandle);
   __get_pib()->fds.p[2].handle = GetStdHandle(kNtStdErrorHandle);
+}
+
+// recreates our placeholder reservations in the child
+//
+// the child gets the same reservations and the same pieces in them. the
+// free runs stay placeholders, private memory is copied, and views of
+// shared sections are mapped into the child from here. copy-on-write
+// views become private memory, since windows can't share those pages
+static textwindows bool sys_fork_nt_placed_fail(int line, void *addr,
+                                                size_t size) {
+  STRACE("fork() placeholder copy failed at fork-nt.c:%d for %p+%#zx w/ win32 "
+         "error %u",
+         line, addr, size, GetLastError());
+  return false;
+}
+
+textwindows static bool sys_fork_nt_placed(int64_t proc) {
+  for (int i = 0; i < __maps.resvs; ++i) {
+    struct MapsResv *r = __maps.resv + i;
+    char *rend = r->addr + r->size;
+    if (!VirtualAlloc2(proc, r->addr, r->size,
+                       kNtMemReserve | kNtMemReservePlaceholder,
+                       kNtPageNoaccess, 0, 0))
+      return sys_fork_nt_placed_fail(__LINE__, r->addr, r->size);
+    char *cur = r->addr;  // child's last placeholder is [cur,rend)
+    struct Map *map, *next;
+    if (!(map = __maps_floor(r->addr)))
+      map = __maps_first();
+    for (; map && map->addr < rend; map = next) {
+      next = __maps_next(map);
+      if (!map->placed || map->addr < r->addr)
+        continue;
+      if ((map->flags & MAP_NOFORK) && (map->flags & MAP_TYPE) != MAP_FILE)
+        continue;  // stays a placeholder in the child
+      bool shared = map->isview && (map->flags & MAP_TYPE) == MAP_SHARED;
+      struct Map *last = map;
+      if (shared) {
+        while ((next = __maps_next(last)) && next->isview &&
+               next->hand == MAPS_SUBREGION &&
+               next->addr == last->addr + ((last->size + __pagesize - 1) &
+                                           -__pagesize))
+          last = next;
+        next = __maps_next(last);
+      }
+      char *p = map->addr;
+      char *q = last->addr + ((last->size + __pagesize - 1) & -__pagesize);
+      if (p > cur && !VirtualFreeEx(proc, cur, p - cur,
+                                    kNtMemRelease | kNtMemPreservePlaceholder))
+        return sys_fork_nt_placed_fail(__LINE__, cur, p - cur);
+      if (q < rend && !VirtualFreeEx(proc, p, q - p,
+                                     kNtMemRelease | kNtMemPreservePlaceholder))
+        return sys_fork_nt_placed_fail(__LINE__, p, q - p);
+      cur = q;
+      uint32_t old;
+      if (shared) {
+        // the child maps it from its inherited handle, since win32 won't
+        // let us map executable views into another process from here
+      } else {
+        if (!VirtualAlloc2(proc, p, q - p,
+                           kNtMemReserve | kNtMemCommit |
+                               kNtMemReplacePlaceholder,
+                           kNtPageReadwrite, 0, 0))
+          return sys_fork_nt_placed_fail(__LINE__, p, q - p);
+        bool hidden = !(map->prot & PROT_READ);
+        if (hidden && !VirtualProtect(p, q - p, kNtPageReadonly, &old))
+          return sys_fork_nt_placed_fail(__LINE__, p, q - p);
+        bool ok = !!WriteProcessMemory(proc, p, p, q - p, 0);
+        if (hidden)
+          VirtualProtect(p, q - p, old, &old);
+        if (!ok)
+          return sys_fork_nt_placed_fail(__LINE__, p, q - p);
+        if (!VirtualProtectEx(proc, p, q - p, __prot2nt(map->prot, false),
+                              &old))
+          return sys_fork_nt_placed_fail(__LINE__, p, q - p);
+      }
+    }
+  }
+  return true;
 }
 
 textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
@@ -256,9 +374,14 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
          !!WriteProcessMemory(procinfo.hProcess, slab, slab, MAPS_SLAB_SIZE, 0);
   }
 
+  // copy placeholder reservations
+  ok = ok && sys_fork_nt_placed(procinfo.hProcess);
+
   // copy private memory maps
   int alloc_prot = -1;
   for (struct Map *map = __maps_first(); map; map = __maps_next(map)) {
+    if (map->placed)
+      continue;  // see sys_fork_nt_placed()
     if ((map->flags & MAP_TYPE) == MAP_SHARED)
       continue;  // shared memory doesn't need to be copied to subprocess
     if ((map->flags & MAP_NOFORK) && (map->flags & MAP_TYPE) != MAP_FILE)

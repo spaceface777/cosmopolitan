@@ -307,6 +307,7 @@ imp	'UnlockFile'						UnlockFile						kernel32	5
 imp	'UnmapViewOfFileEx'					UnmapViewOfFileEx					kernel32	3
 imp	'UpdateProcThreadAttribute'				UpdateProcThreadAttribute				kernel32	7
 imp	'VirtualFree'						VirtualFree						kernel32	3
+imp	'VirtualFreeEx'						VirtualFreeEx						kernel32	4
 imp	'VirtualLock'						VirtualLock						kernel32	2
 imp	'VirtualQuery'						VirtualQuery						kernel32	3
 imp	'VirtualQueryEx'					VirtualQueryEx						kernel32	4
