@@ -43,9 +43,9 @@ static clock_gettime_f *__clock_gettime_get(void) {
     return (void *)__syslib->__clock_gettime;
   } else if (IsFreebsd()) {
     return sys_clock_gettime_freebsd;
-#ifdef __x86_64__
   } else if (IsWindows()) {
     return sys_clock_gettime_nt;
+#ifdef __x86_64__
   } else if (IsXnu()) {
     return sys_clock_gettime_xnu;
 #endif
