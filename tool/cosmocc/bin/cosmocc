@@ -442,6 +442,14 @@ if [ $CPLUSPLUS -eq 1 ]; then
   LDLIBS_AARCH64="-lcxx ${LDLIBS_AARCH64}"
 fi
 
+# GCC's driver appends -lgcov after -lcosmo, whose no-op __gcov_* stubs would win: link it first
+case " $* " in
+  *" -fprofile-arcs "*|*" -fprofile-generate"*|*" --coverage "*|*" -fcondition-coverage "*|*" -fpath-coverage "*)
+    LDLIBS_X86_64="-lgcov ${LDLIBS_X86_64}"
+    LDLIBS_AARCH64="-lgcov ${LDLIBS_AARCH64}"
+    ;;
+esac
+
 if [ $MCOSMO -eq 1 ]; then
   CPPFLAGS_X86_64="${CPPFLAGS_X86_64} -D_COSMO_SOURCE"
   CPPFLAGS_AARCH64="${CPPFLAGS_AARCH64} -D_COSMO_SOURCE"
