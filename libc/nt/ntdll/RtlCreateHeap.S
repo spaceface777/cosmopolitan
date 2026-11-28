@@ -11,8 +11,9 @@ RtlCreateHeap:
 	mov	__imp_RtlCreateHeap(%rip),%rax
 	jmp	__sysv2nt6
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_RtlCreateHeap
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	RtlCreateHeap,globl
 	.previous

@@ -11,8 +11,9 @@ GetTcpTable2:
 	mov	__imp_GetTcpTable2(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_GetTcpTable2
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	GetTcpTable2,globl
 	.previous

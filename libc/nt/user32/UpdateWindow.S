@@ -12,9 +12,11 @@ UpdateWindow:
 	sub	$32,%rsp
 	call	*__imp_UpdateWindow(%rip)
 	leave
-#elif defined(__aarch64__)
-	mov	x0,#0
-#endif
 	ret
+#elif defined(__aarch64__)
+	ldr	x16,=__imp_UpdateWindow
+	ldr	x16,[x16]
+	br	x16
+#endif
 	.endfn	UpdateWindow,globl
 	.previous
