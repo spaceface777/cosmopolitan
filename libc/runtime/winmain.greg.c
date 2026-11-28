@@ -37,12 +37,16 @@
 #include "libc/nt/enum/filemapflags.h"
 #include "libc/nt/enum/memflags.h"
 #include "libc/nt/enum/pageflags.h"
+#include "libc/nt/enum/processcreationflags.h"
+#include "libc/nt/enum/startf.h"
 #include "libc/nt/files.h"
 #include "libc/nt/memory.h"
 #include "libc/nt/pedef.internal.h"
 #include "libc/nt/process.h"
 #include "libc/nt/runtime.h"
 #include "libc/nt/signals.h"
+#include "libc/nt/struct/processinformation.h"
+#include "libc/nt/struct/startupinfo.h"
 #include "libc/nt/struct/systeminfo.h"
 #include "libc/nt/systeminfo.h"
 #include "libc/nt/thread.h"
@@ -376,9 +380,107 @@ abi static int WinStartProcess(void) {
 
 #ifdef __x86_64__
 
+// clang-format off
+__msabi extern bool32 (*const __imp_CloseHandle)(int64_t);
+__msabi extern bool32 (*const __imp_CreateProcessW)(const char16_t *, char16_t *, void *, void *, bool32, uint32_t, void *, const char16_t *, struct NtStartupInfo *, struct NtProcessInformation *);
+__msabi extern void (*const __imp_ExitProcess)(uint32_t);  // as libc/nt/thunk/runtime.inc
+__msabi extern bool32 (*const __imp_GetExitCodeProcess)(int64_t, uint32_t *);
+__msabi extern uint32_t (*const __imp_GetModuleFileNameW)(int64_t, char16_t *, uint32_t);
+__msabi extern int64_t (*const __imp_GetModuleHandleW)(const char16_t *);
+__msabi extern void *(*const __imp_GetProcAddress)(int64_t, const char *);
+__msabi extern uint32_t (*const __imp_ResumeThread)(int64_t);
+__msabi extern bool32 (*const __imp_SetHandleInformation)(int64_t, uint32_t, uint32_t);
+__msabi extern uint32_t (*const __imp_WaitForSingleObject)(int64_t, uint32_t);
+// clang-format on
+
+__msabi static bool32 WinArmIgnoreCtrl(uint32_t dwCtrlType) {
+  return true;  // the native program gets the console events too
+}
+
+// runs the arm64 program of a fat ape natively on an arm64 machine: we
+// start the ape loader for windows on arm64 that `apelink -W` stored in
+// our zip (see __winarm_loader), with our command line and handles, and
+// exit with its exit code. set $COSMO_EMULATE to run x86-64 code instead
+abi static void WinArmStart(void) {
+  // static: the stack frame must stay under 4 KiB, and this runs once,
+  // before there are other threads
+  static char16_t self[1024], loader[1024];
+  char16_t v[4];
+  if (__imp_GetEnvironmentVariableW(u"COSMO_EMULATE", v, 4) || !__winarm_host())
+    return;
+  uint32_t n = __imp_GetModuleFileNameW(0, self, 1024);
+  if (!n || n >= 1024 || !__winarm_loader(self, loader))
+    return;
+
+  // the loader maps the ape named here, and removes the variable again
+  __imp_SetEnvironmentVariableW(u"_COSMO_APE_ORIGIN", self);
+
+  // CreateProcess() wants a writable command line
+  const char16_t *cmd = __imp_GetCommandLineW();
+  size_t len = 0;
+  while (cmd[len])
+    ++len;
+  char16_t *cmd2;
+  if (!(cmd2 = __imp_VirtualAllocEx(-1, 0, (len + 1) * 2, kNtMemReserve |
+                                    kNtMemCommit, kNtPageReadwrite)))
+    goto Fail;
+  for (size_t i = 0; i <= len; ++i)
+    cmd2[i] = cmd[i];
+
+  // the child inherits all inheritable handles, so that a cosmo parent's
+  // file descriptors ($_COSMO_FDS) reach the arm64 program unchanged
+  struct NtStartupInfo si = {
+      .cb = sizeof(si),
+      .dwFlags = kNtStartfUsestdhandles,
+      .hStdInput = __imp_GetStdHandle(kNtStdInputHandle),
+      .hStdOutput = __imp_GetStdHandle(kNtStdOutputHandle),
+      .hStdError = __imp_GetStdHandle(kNtStdErrorHandle),
+  };
+  int64_t std[3] = {si.hStdInput, si.hStdOutput, si.hStdError};
+  for (int i = 0; i < 3; ++i)
+    if (std[i] && std[i] != -1)
+      __imp_SetHandleInformation(std[i], kNtHandleFlagInherit,
+                                 kNtHandleFlagInherit);
+  struct NtProcessInformation pi;
+  if (!__imp_CreateProcessW(loader, cmd2, 0, 0, true, kNtCreateSuspended, 0, 0,
+                            &si, &pi))
+    goto Fail;
+
+  // the child dies with us, but not its children. kernel32 has the job
+  // functions, which we look up, so programs don't import them for this
+  int64_t k32 = __imp_GetModuleHandleW(u"kernel32.dll");
+  __msabi int64_t (*CreateJobObjectW)(void *, const char16_t *) =
+      __imp_GetProcAddress(k32, "CreateJobObjectW");
+  __msabi bool32 (*SetInformationJobObject)(int64_t, int, void *, uint32_t) =
+      __imp_GetProcAddress(k32, "SetInformationJobObject");
+  __msabi bool32 (*AssignProcessToJobObject)(int64_t, int64_t) =
+      __imp_GetProcAddress(k32, "AssignProcessToJobObject");
+  int64_t job;
+  if (CreateJobObjectW && SetInformationJobObject &&
+      AssignProcessToJobObject && (job = CreateJobObjectW(0, 0))) {
+    uint64_t info[18] = {0};  // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | SILENT_BREAKAWAY_OK
+    ((uint32_t *)info)[4] = 0x2000 | 0x1000;
+    if (SetInformationJobObject(job, 9, info, sizeof(info)))
+      AssignProcessToJobObject(job, pi.hProcess);
+  }
+
+  __imp_SetConsoleCtrlHandler((void *)WinArmIgnoreCtrl, true);
+  __imp_ResumeThread(pi.hThread);
+  __imp_CloseHandle(pi.hThread);
+  __imp_WaitForSingleObject(pi.hProcess, -1u);
+  uint32_t code = 1;
+  __imp_GetExitCodeProcess(pi.hProcess, &code);
+  __imp_ExitProcess(code);
+Fail:
+  __imp_SetEnvironmentVariableW(u"_COSMO_APE_ORIGIN", 0);
+}
+
 abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
                     const char *lpCmdLine, int64_t nCmdShow) {
   int rc;
+  if (!__winmain_isfork)
+    WinArmStart();
   extern char os asm("__hostos");
   os = _HOSTWINDOWS;  // madness https://news.ycombinator.com/item?id=21019722
   __tls_enabled = false;
