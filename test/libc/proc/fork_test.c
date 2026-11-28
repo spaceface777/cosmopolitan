@@ -221,7 +221,7 @@ static void CreateProcess_in_serial(void) {
   ASSERT_TRUE(CloseHandle(pi.hThread));
   ASSERT_EQ(0, WaitForSingleObject(pi.hProcess, -1u));
   ASSERT_TRUE(GetExitCodeProcess(pi.hProcess, &status));
-  ASSERT_EQ(42 << 8, status);
+  ASSERT_EQ(42, status);
   ASSERT_TRUE(CloseHandle(pi.hProcess));
 }
 #endif

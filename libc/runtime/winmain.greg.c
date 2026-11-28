@@ -173,7 +173,7 @@ abi static bool32 HasEnvironmentVariable(const char16_t *name) {
 // if the program links sigaction() then __sig_crash() replaces this
 abi static unsigned OnEarlyWinCrash(struct NtExceptionPointers *ep) {
   int code, sig = __sig_crash_sig(ep->ExceptionRecord->ExceptionCode, &code);
-  __imp_TerminateProcess(-1, sig);
+  __imp_TerminateProcess(-1, __nt_exit_code(0, sig));
   __builtin_unreachable();
 }
 
@@ -544,9 +544,9 @@ textwindows wontreturn void __winarm_fork_child(void) {
   for (int i = 0; i < d->n; ++i)
     if (__winarm->LoadLibraryExW(d->paths + d->path[i], 0, 0) !=
         (int64_t)d->base[i])
-      __imp_TerminateProcess(-1, SIGURG);
+      __imp_TerminateProcess(-1, __nt_exit_code(0, SIGURG));
   if (WinStartEarly())
-    __imp_TerminateProcess(-1, SIGURG);
+    __imp_TerminateProcess(-1, __nt_exit_code(0, SIGURG));
   __builtin_longjmp(__winmain_jmpbuf, 1);
 }
 

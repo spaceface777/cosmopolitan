@@ -199,7 +199,7 @@ int main(int argc, char *argv[]) {
                 printf("%5u %hs\n", pids[i], name);
               }
               ++subcount;
-            } else if (TerminateProcess(hProcess, SIGKILL)) {
+            } else if (TerminateProcess(hProcess, __nt_exit_code(0, SIGKILL))) {
               if (!silent) {
                 printf("%5u %hs killed\n", pids[i], name);
               }

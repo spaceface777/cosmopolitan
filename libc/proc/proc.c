@@ -179,7 +179,7 @@ textwindows int __proc_harvest(struct Proc *pr, bool iswait4) {
       dll_make_first(&__proc.zombies, &pr->elem);
       SetEvent(__proc.haszombies);
       if (!pr->waiters && !__proc.waiters) {
-        if (WIFSIGNALED(dwExitCode)) {
+        if (WIFSIGNALED(__proc_wstatus(dwExitCode))) {
           sic = CLD_KILLED;
         } else {
           sic = CLD_EXITED;
