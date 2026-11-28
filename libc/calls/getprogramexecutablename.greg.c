@@ -32,6 +32,7 @@
 #include "libc/macros.h"
 #include "libc/nt/runtime.h"
 #include "libc/runtime/runtime.h"
+#include "libc/runtime/winarm.internal.h"
 #include "libc/serialize.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/at.h"
@@ -137,11 +138,18 @@ static inline void InitProgramExecutableNameImpl(void) {
   ssize_t got;
   char c, *q, *b;
 
-  if (IsWindows())
+  if (IsWindows()) {
+#ifdef __aarch64__
+    // our module is the ape loader; it tells us the program's path
+    if (__mkunixpath(__winarm->path16, g_prog.u.buf) != -1)
+      goto UseBuf;
+#else
     if ((n = GetModuleFileName(0, g_prog.u.buf16, ARRAYLEN(g_prog.u.buf16))))
       if (n < ARRAYLEN(g_prog.u.buf16))
         if (__mkunixpath(g_prog.u.buf16, g_prog.u.buf) != -1)
           goto UseBuf;
+#endif
+  }
 
   if (IsMetal()) {
     __program_executable_name = APE_COM_NAME;
