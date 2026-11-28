@@ -114,4 +114,4 @@ textwindows int sys_clock_gettime_nt(int clock, struct timespec *ts) {
   }
 }
 
-#endif  // __x86_64__
+#endif /* SupportsWindows() */
