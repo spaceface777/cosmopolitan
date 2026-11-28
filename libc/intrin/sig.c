@@ -56,6 +56,7 @@
 #include "libc/nt/memory.h"
 #include "libc/nt/process.h"
 #include "libc/nt/runtime.h"
+#include "libc/runtime/winarm.internal.h"
 #include "libc/nt/signals.h"
 #include "libc/nt/struct/context.h"
 #include "libc/nt/struct/ntexceptionpointers.h"
@@ -78,7 +79,19 @@
 #include "libc/thread/posixthread.internal.h"
 #include "libc/thread/thread.h"
 #include "libc/thread/tls.h"
-#ifdef __x86_64__
+#ifdef __aarch64__
+#include "libc/calls/struct/aarch64.internal.h"
+#include "libc/nt/nt/debug.h"
+#endif
+#if SupportsWindows()
+
+#ifdef __aarch64__
+#define NT_PC(c) (c)->Pc
+#define NT_SP(c) (c)->Sp
+#else
+#define NT_PC(c) (c)->Rip
+#define NT_SP(c) (c)->Rsp
+#endif
 
 /**
  * @fileoverview Cosmopolitan Signals for Windows.
@@ -474,6 +487,58 @@ textwindows wontreturn static void __sig_tramp(struct SignalFrame *sf) {
   }
 }
 
+#ifdef __aarch64__
+static_assert(sizeof(struct NtContext) == 912, "arm64 CONTEXT");
+static_assert(offsetof(ucontext_t, uc_mcontext.regs) == 184, "see restore");
+static_assert(offsetof(ucontext_t, uc_mcontext.__reserved) == 464, "ditto");
+#endif
+
+#ifdef __aarch64__
+HAIRY optimizespeed void __sig_translate(ucontext_t *ctx,
+                                         const struct NtContext *cr) {
+  for (int i = 0; i < 31; ++i)
+    ctx->uc_mcontext.regs[i] = cr->X[i];
+  ctx->uc_mcontext.sp = cr->Sp;
+  ctx->uc_mcontext.pc = cr->Pc;
+  ctx->uc_mcontext.pstate = cr->Cpsr;
+  struct fpsimd_context *fp =
+      (struct fpsimd_context *)ctx->uc_mcontext.__reserved;
+  fp->head.magic = FPSIMD_MAGIC;
+  fp->head.size = sizeof(*fp);
+  fp->fpsr = cr->Fpsr;
+  fp->fpcr = cr->Fpcr;
+  __repmovsb(fp->vregs, cr->V, sizeof(fp->vregs));
+  ((struct _aarch64_ctx *)(fp + 1))->magic = 0;  // end of records
+  ((struct _aarch64_ctx *)(fp + 1))->size = 0;
+}
+
+// restores thread to state in ucontext, every register included
+//
+// NtContinue() is the only way to get x16 and x17 back too, which an
+// asynchronous signal may have interrupted in the middle of using
+textwindows wontreturn void __sig_restore(const ucontext_t *ctx) {
+  struct NtContext nc;
+  long teb;
+  __asm__("mov\t%0,x18" : "=r"(teb));
+  __repstosb(&nc, 0, sizeof(nc));
+  nc.ContextFlags = kNtContextFull;
+  for (int i = 0; i < 31; ++i)
+    nc.X[i] = ctx->uc_mcontext.regs[i];
+  nc.X18 = teb;
+  nc.Sp = ctx->uc_mcontext.sp;
+  nc.Pc = ctx->uc_mcontext.pc;
+  nc.Cpsr = ctx->uc_mcontext.pstate;
+  const struct fpsimd_context *fp =
+      (const struct fpsimd_context *)ctx->uc_mcontext.__reserved;
+  if (fp->head.magic == FPSIMD_MAGIC) {
+    nc.Fpsr = fp->fpsr;
+    nc.Fpcr = fp->fpcr;
+    __repmovsb(nc.V, fp->vregs, sizeof(nc.V));
+  }
+  NtContinue(&nc, false);
+  __builtin_trap();
+}
+#else
 HAIRY optimizespeed void __sig_translate(ucontext_t *ctx,
                                          const struct NtContext *cr) {
   ctx->uc_mcontext.eflags = cr->EFlags;
@@ -501,6 +566,7 @@ HAIRY optimizespeed void __sig_translate(ucontext_t *ctx,
   __repmovsb(&ctx->__fpustate, &cr->FltSave, sizeof(ctx->__fpustate));
   ctx->__fpustate.mxcsr = cr->MxCsr;
 }
+#endif
 
 // sends signal to another specific thread which is ref'd
 textwindows static int __sig_killer(struct PosixThread *pt, int sig, int sic) {
@@ -568,8 +634,8 @@ textwindows static int __sig_killer(struct PosixThread *pt, int sig, int sic) {
   // we can't preempt threads that masked sig or are blocked
   // we can't preempt threads that are running in win32 code
   // so we shall unblock the thread and let it signal itself
-  if (!((uintptr_t)__executable_start <= nc.Rip &&
-        nc.Rip < (uintptr_t)__privileged_start)) {
+  if (!((uintptr_t)__executable_start <= NT_PC(&nc) &&
+        NT_PC(&nc) < (uintptr_t)__privileged_start)) {
     atomic_fetch_or(&pt->tib->tib_sigpending, 1ull << (sig - 1));
     ResumeThread(th);
     atomic_store(&pt->pt_intoff, 0);
@@ -589,7 +655,7 @@ textwindows static int __sig_killer(struct PosixThread *pt, int sig, int sic) {
   if (__sig_should_use_altstack(flags, pt->tib)) {
     sp = (uintptr_t)pt->tib->tib_sigstack_addr + pt->tib->tib_sigstack_size;
   } else {
-    sp = nc.Rsp;
+    sp = NT_SP(&nc);
   }
   sp -= sizeof(struct SignalFrame);
   sp &= -16;
@@ -600,10 +666,17 @@ textwindows static int __sig_killer(struct PosixThread *pt, int sig, int sic) {
   sf->flags = flags;
   sf->si.si_code = sic;
   sf->si.si_signo = sig;
+#ifdef __aarch64__
+  nc.Lr = nc.Pc;  // for backtraces; the ucontext has the real x30
+  nc.Pc = (intptr_t)__sig_tramp;
+  nc.X0 = (intptr_t)sf;
+  nc.Sp = sp;
+#else
   *(uintptr_t *)(sp -= sizeof(uintptr_t)) = nc.Rip;
   nc.Rip = (intptr_t)__sig_tramp;
   nc.Rdi = (intptr_t)sf;
   nc.Rsp = sp;
+#endif
   if (!SetThreadContext(th, &nc)) {
     STRACE("SetThreadContext failed w/ %d", GetLastError());
     atomic_store(&pt->pt_intoff, 0);
@@ -760,9 +833,14 @@ textwindows static void __sig_unmaskable(struct SignalFrame *sf) {
          sf->si.si_errno, sf->si.si_signo,
          _weaken(FindDebugBinary) ? _weaken(FindDebugBinary)()
                                   : program_invocation_name,
+#ifdef __aarch64__
+         sf->ctx.uc_mcontext.pc,
+         DescribeBacktrace((struct StackFrame *)sf->ctx.uc_mcontext.regs[29]));
+#else
          sf->ctx.uc_mcontext.gregs[REG_RIP],
          DescribeBacktrace(
              (struct StackFrame *)sf->ctx.uc_mcontext.gregs[REG_RBP]));
+#endif
 
   // kills process if the user did not specify a handler for this signal
   // we also don't allow unmaskable signals to be ignored by the program
@@ -802,8 +880,13 @@ __msabi HAIRY static unsigned __sig_crash(struct NtExceptionPointers *ep) {
 
   // advances the instruction pointer, to skip over debugger breakpoints
   // this makes windows consistent with how unix kernels are implemented
-  if (sig == SIGTRAP)
-    ep->ContextRecord->Rip++;
+  if (sig == SIGTRAP) {
+#ifdef __aarch64__
+    ep->ContextRecord->Pc += 4;  // brk
+#else
+    ep->ContextRecord->Rip++;  // int3
+#endif
+  }
 
   // clears signal handler if user asked sigaction for one-shot behavior
   struct CosmoPib *pib = __get_pib();
@@ -845,10 +928,22 @@ __msabi HAIRY static unsigned __sig_crash(struct NtExceptionPointers *ep) {
       sf->si.si_addr = ep->ExceptionRecord->ExceptionAddress;
       break;
   }
+#ifdef __aarch64__
+  ep->ContextRecord->Lr = ep->ContextRecord->Pc;
+  ep->ContextRecord->Pc = (intptr_t)__sig_unmaskable;
+  ep->ContextRecord->X0 = (intptr_t)sf;
+  ep->ContextRecord->Sp = sp;
+  // windows on arm64 fails fast if a vectored exception handler returns
+  // to a stack outside the stack limits in the teb, as ours are: the ape
+  // loader and pthread_create() allocate them. NtContinue() doesn't care
+  NtContinue(ep->ContextRecord, false);
+  __builtin_trap();
+#else
   *(uintptr_t *)(sp -= sizeof(uintptr_t)) = ep->ContextRecord->Rip;
   ep->ContextRecord->Rip = (intptr_t)__sig_unmaskable;
   ep->ContextRecord->Rdi = (intptr_t)sf;
   ep->ContextRecord->Rsp = sp;
+#endif
   return kNtExceptionContinueExecution;
 }
 
@@ -1010,10 +1105,28 @@ static unsigned long ParseUint64(const char *str) {
   return x;
 }
 
+#ifdef __aarch64__
+// __sig_crash() calls NtContinue() on the stack the crash left it, which
+// after a stack overflow is the few hundred bytes below the guard page.
+// importing it there, as arm64 does on first use, would call LoadLibrary
+// and overflow again, so bind it now, with what the ape loader gave us
+extern void *__imp_NtContinue;
+textstartup static void __sig_bind(void) {
+  int64_t ntdll;
+  void *f;
+  if (__winarm && (ntdll = __winarm->LoadLibraryExW(u"ntdll.dll", 0, 0x800)) &&
+      (f = __winarm->GetProcAddress(ntdll, "NtContinue")))
+    __imp_NtContinue = f;
+}
+#endif
+
 // fork() calls this too
 __attribute__((__constructor__(10))) textstartup void __sig_init(void) {
   if (!IsWindows())
     return;
+#ifdef __aarch64__
+  __sig_bind();
+#endif
   AddVectoredExceptionHandler(true, (void *)__sig_crash);
   SetConsoleCtrlHandler((void *)__sig_console, true);
   CreateThread(0, STKSZ, __sig_worker, 0, kNtStackSizeParamIsAReservation, 0);
@@ -1032,4 +1145,4 @@ __attribute__((__constructor__(10))) textstartup static void __sig_init2(void) {
   }
 }
 
-#endif /* __x86_64__ */
+#endif /* SupportsWindows() */

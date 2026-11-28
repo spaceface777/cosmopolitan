@@ -34,6 +34,7 @@ LIBC_INTRIN_A_DIRECTDEPS =				\
 	LIBC_NT_BCRYPTPRIMITIVES			\
 	LIBC_NT_KERNEL32				\
 	LIBC_NT_MEMORY					\
+	LIBC_NT_NTDLL					\
 	LIBC_NT_REALTIME				\
 	LIBC_NT_SYNCHRONIZATION				\
 	LIBC_NT_WS2_32					\
@@ -60,6 +61,16 @@ $(LIBC_INTRIN_A_OBJS): private				\
 			-fno-stack-protector		\
 			-Wframe-larger-than=4096	\
 			-Walloca-larger-than=4096
+
+# AArch64's ucontext_t holds the kernel's 4 KiB area for vector registers,
+# so the Windows signal code's frames are larger there. On a stack that
+# overflowed they still fit the room beneath its guard (GetStackRoom).
+ifeq ($(ARCH), aarch64)
+o/$(MODE)/libc/intrin/sig.o: private			\
+		COPTS +=				\
+			-Wframe-larger-than=8192	\
+			-Walloca-larger-than=8192
+endif
 
 o/$(MODE)/libc/intrin/kprintf.o: private		\
 		CFLAGS +=				\
