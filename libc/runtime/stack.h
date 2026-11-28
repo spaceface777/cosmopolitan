@@ -5,12 +5,13 @@
 
 /**
  * Returns preferred size and alignment of thread stack.
+ *
+ * This is the 8 MiB that glibc's threads usually get (RLIMIT_STACK) and
+ * that LLVM requests on macOS, whose threads get 512 KiB. Ported code
+ * expects it: LLVM's ThinLTO backend threads overflowed 80 KiB. On Linux
+ * and macOS the memory is only used as the stack grows.
  */
-#ifndef MODE_DBG
-#define GetStackSize() 81920
-#else
-#define GetStackSize() 163840
-#endif
+#define GetStackSize() 8388608
 
 /**
  * Returns preferred stack guard size.
