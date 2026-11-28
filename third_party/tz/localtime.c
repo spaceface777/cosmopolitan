@@ -39,6 +39,9 @@
 /*LINTLIBRARY*/
 
 __static_yoink("zipos");
+#if __has_include("third_party/tz/zoneinfo.inc")
+#include "third_party/tz/zoneinfo.inc"  // every zone, generated with zoneinfo.mk
+#endif
 
 __static_yoink("usr/share/zoneinfo/");
 __static_yoink("usr/share/zoneinfo/GMT"); // Greenwich Mean Time (UTC +0)

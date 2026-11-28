@@ -8,6 +8,7 @@ THIRD_PARTY_TZ = $(THIRD_PARTY_TZ_A_DEPS) $(THIRD_PARTY_TZ_A)
 THIRD_PARTY_TZ_A = o/$(MODE)/third_party/tz/tz.a
 THIRD_PARTY_TZ_A_FILES := $(wildcard third_party/tz/*)
 THIRD_PARTY_TZ_A_HDRS = $(filter %.h,$(THIRD_PARTY_TZ_A_FILES))
+THIRD_PARTY_TZ_A_INCS = $(filter %.inc,$(THIRD_PARTY_TZ_A_FILES))
 THIRD_PARTY_TZ_A_SRCS = $(filter %.c,$(THIRD_PARTY_TZ_A_FILES))
 
 LIBC_TIME_ZONEINFOS :=						\
@@ -379,6 +380,9 @@ LIBC_TIME_ZONEINFOS :=						\
 	usr/share/zoneinfo/Indian/Maldives			\
 	usr/share/zoneinfo/Indian/Mauritius
 
+# The distribution's build replaces the list above with every zone and link of current tzdata.
+-include third_party/tz/zoneinfo.mk
+
 THIRD_PARTY_TZ_A_OBJS =						\
 	$(THIRD_PARTY_TZ_A_SRCS:%.c=o/$(MODE)/%.o)		\
 	$(LIBC_TIME_ZONEINFOS:%=o/$(MODE)/%.zip.o)
@@ -422,6 +426,7 @@ o/$(MODE)/usr/share/zoneinfo/.zip.o: usr/share/zoneinfo
 THIRD_PARTY_TZ_LIBS = $(foreach x,$(THIRD_PARTY_TZ_ARTIFACTS),$($(x)))
 THIRD_PARTY_TZ_SRCS = $(foreach x,$(THIRD_PARTY_TZ_ARTIFACTS),$($(x)_SRCS))
 THIRD_PARTY_TZ_HDRS = $(foreach x,$(THIRD_PARTY_TZ_ARTIFACTS),$($(x)_HDRS))
+THIRD_PARTY_TZ_INCS = $(foreach x,$(THIRD_PARTY_TZ_ARTIFACTS),$($(x)_INCS))
 THIRD_PARTY_TZ_BINS = $(foreach x,$(THIRD_PARTY_TZ_ARTIFACTS),$($(x)_BINS))
 THIRD_PARTY_TZ_CHECKS = $(foreach x,$(THIRD_PARTY_TZ_ARTIFACTS),$($(x)_CHECKS))
 THIRD_PARTY_TZ_OBJS = $(foreach x,$(THIRD_PARTY_TZ_ARTIFACTS),$($(x)_OBJS))
