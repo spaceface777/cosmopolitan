@@ -35,8 +35,8 @@ void __tls_write_tpidr(void *);
 // we can't allow --ftrace here because cosmo_dlopen() calls this
 // function to fix the tls register, and ftrace needs it unbroken
 dontinstrument textstartup void __set_tls(struct CosmoTib *tib) {
-  tib = __adj_tls(tib);
 #ifdef __x86_64__
+  tib = __adj_tls(tib);
   // ask the operating system to change the x86 segment register
   if (IsWindows()) {
     __set_tls_win32(tib);
@@ -63,6 +63,11 @@ dontinstrument textstartup void __set_tls(struct CosmoTib *tib) {
                    "d"((uint32_t)(val >> 32)));
   }
 #elif defined(__aarch64__)
+  // windows code finds the tib through its tls slot too, e.g. in
+  // exception handlers, which can't trust x28
+  if (IsWindows())
+    __set_tls_win32(tib);
+  tib = __adj_tls(tib);
   register long x28 asm("x28") = (long)tib;
   asm volatile("" : "+r"(x28));
   if (IsXnuSilicon()) {
