@@ -11,9 +11,11 @@ GetTickCount64:
 	sub	$32,%rsp
 	call	*__imp_GetTickCount64(%rip)
 	leave
-#elif defined(__aarch64__)
-	mov	x0,#0
-#endif
 	ret
+#elif defined(__aarch64__)
+	ldr	x16,=__imp_GetTickCount64
+	ldr	x16,[x16]
+	br	x16
+#endif
 	.endfn	GetTickCount64,globl
 	.previous

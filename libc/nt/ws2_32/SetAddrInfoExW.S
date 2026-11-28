@@ -11,8 +11,9 @@ SetAddrInfoEx:
 	mov	__imp_SetAddrInfoExW(%rip),%rax
 	jmp	__sysv2nt12
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_SetAddrInfoExW
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	SetAddrInfoEx,globl
 	.previous

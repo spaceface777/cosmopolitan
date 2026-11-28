@@ -12,9 +12,11 @@ NtClearEvent:
 	sub	$32,%rsp
 	call	*__imp_NtClearEvent(%rip)
 	leave
-#elif defined(__aarch64__)
-	mov	x0,#0
-#endif
 	ret
+#elif defined(__aarch64__)
+	ldr	x16,=__imp_NtClearEvent
+	ldr	x16,[x16]
+	br	x16
+#endif
 	.endfn	NtClearEvent,globl
 	.previous

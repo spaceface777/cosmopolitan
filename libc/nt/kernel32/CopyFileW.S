@@ -11,8 +11,9 @@ CopyFile:
 	mov	__imp_CopyFileW(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_CopyFileW
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	CopyFile,globl
 	.previous

@@ -11,8 +11,9 @@ GetFileInformationByHandleEx:
 	mov	__imp_GetFileInformationByHandleEx(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_GetFileInformationByHandleEx
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	GetFileInformationByHandleEx,globl
 	.previous

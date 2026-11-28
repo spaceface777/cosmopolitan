@@ -11,8 +11,9 @@ VirtualUnlock:
 	mov	__imp_VirtualUnlock(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_VirtualUnlock
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	VirtualUnlock,globl
 	.previous

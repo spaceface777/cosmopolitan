@@ -11,8 +11,9 @@ ReadConsole:
 	mov	__imp_ReadConsoleW(%rip),%rax
 	jmp	__sysv2nt6
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_ReadConsoleW
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	ReadConsole,globl
 	.previous

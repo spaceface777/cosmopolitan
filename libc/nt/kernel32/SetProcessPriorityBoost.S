@@ -11,8 +11,9 @@ SetProcessPriorityBoost:
 	mov	__imp_SetProcessPriorityBoost(%rip),%rax
 	jmp	__sysv2nt
 #elif defined(__aarch64__)
-	mov	x0,#0
-	ret
+	ldr	x16,=__imp_SetProcessPriorityBoost
+	ldr	x16,[x16]
+	br	x16
 #endif
 	.endfn	SetProcessPriorityBoost,globl
 	.previous
