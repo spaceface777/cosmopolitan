@@ -88,8 +88,8 @@ wontreturn void _Exit(int exitcode) {
     uint32_t waitstatus;
     // What Microsoft calls an exit code, POSIX calls a status code. See
     // also the WEXITSTATUS() and WIFEXITED() macros that POSIX defines.
-    waitstatus = exitcode;
-    waitstatus <<= 8;
+    // Windows wants the exit code: its callers know no wait statuses.
+    waitstatus = __nt_exit_code(exitcode, 0);
     // "The GetExitCodeProcess function returns a valid error code
     //  defined by the application only after the thread terminates.
     //  Therefore, an application should not use kNtStillActive (259) as

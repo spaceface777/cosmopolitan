@@ -73,7 +73,7 @@ textwindows int sys_kill_nt(int pid, int sig) {
                                      memory_order_release);
             UnmapViewOfFile(sigproc);
           } else {
-            TerminateProcess(pr->hProcess, sig);
+            TerminateProcess(pr->hProcess, __nt_exit_code(0, sig));
           }
         }
         __proc_unlock();
@@ -118,7 +118,7 @@ textwindows int sys_kill_nt(int pid, int sig) {
   // process will report WIFSIGNALED with WTERMSIG(sig)
   if (sig != 9)
     STRACE("warning: kill() sending %G via terminate", sig);
-  bool32 ok = TerminateProcess(handle, sig);
+  bool32 ok = TerminateProcess(handle, __nt_exit_code(0, sig));
   if (closeme)
     CloseHandle(closeme);
   if (ok)

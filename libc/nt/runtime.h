@@ -21,6 +21,42 @@
 
 COSMOPOLITAN_C_START_
 
+/**
+ * Returns the Windows exit code for a process that exits with status
+ * `rc` (if `sig` is 0) or that signal `sig` terminates.
+ *
+ * Windows has exit codes, not wait statuses. A native parent reads all
+ * 32 bits; POSIX layers such as MSYS2 read the low byte only. So an
+ * exit status is passed as it is. A signal becomes the NTSTATUS that
+ * Windows itself reports for that event if it has one, and otherwise
+ * 0x2B000080 | sig, whose low byte is the 128 + sig of shells. The low
+ * byte of a signal's code is never zero, and none of these codes is
+ * kNtStillActive or one of the 0x23xxxxxx codes with which execve()
+ * hands a process handle to its parent.
+ *
+ * @see __proc_wstatus() which turns exit codes into wait statuses
+ */
+forceinline uint32_t __nt_exit_code(int rc, int sig) {
+  switch (sig) {
+    case 0:
+      return rc & 255;
+    case 2:
+      return 0xC000013Au;  // SIGINT: kNtStatusControlCExit
+    case 4:
+      return 0xC000001Du;  // SIGILL: kNtStatusIllegalInstruction
+    case 5:
+      return 0x80000003u;  // SIGTRAP: kNtStatusBreakpoint
+    case 7:
+      return 0xC0000006u;  // SIGBUS: kNtStatusInPageError
+    case 8:
+      return 0xC0000094u;  // SIGFPE: kNtStatusIntegerDivideBYZero
+    case 11:
+      return 0xC0000005u;  // SIGSEGV: kNtStatusAccessViolation
+    default:
+      return 0x2B000080u | (sig & 127);
+  }
+}
+
 char16_t *GetCommandLine(void) nosideeffect;
 char16_t *GetEnvironmentStrings(void) __wur;
 bool32 FreeEnvironmentStrings(char16_t *) paramsnonnull();

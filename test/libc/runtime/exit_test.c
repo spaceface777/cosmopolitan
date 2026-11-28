@@ -69,7 +69,8 @@ TEST(exit, test) {
 TEST(exit, narrowing) {
   SPAWN(vfork);
   _Exit(31337);
-  EXITS(IsWindows() || IsNetbsd() || IsOpenbsd() ? 31337 : 31337 & 255);
+  // windows gets the low byte too, as its programs and msys2 expect
+  EXITS(IsNetbsd() || IsOpenbsd() ? 31337 : 31337 & 255);
 }
 
 TEST(exit, exitCode259_wontCauseParentProcessToHangForever) {
@@ -77,7 +78,7 @@ TEST(exit, exitCode259_wontCauseParentProcessToHangForever) {
     return;
   SPAWN(vfork);
   _Exit(259);
-  EXITS(259);
+  EXITS(259 & 255);
 }
 
 TEST(exit, sigkill) {

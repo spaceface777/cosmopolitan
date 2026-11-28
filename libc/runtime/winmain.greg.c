@@ -162,7 +162,7 @@ abi static bool32 HasEnvironmentVariable(const char16_t *name) {
 // if the program links sigaction() then __sig_crash() replaces this
 abi static unsigned OnEarlyWinCrash(struct NtExceptionPointers *ep) {
   int code, sig = __sig_crash_sig(ep->ExceptionRecord->ExceptionCode, &code);
-  __imp_TerminateProcess(-1, sig);
+  __imp_TerminateProcess(-1, __nt_exit_code(0, sig));
   __builtin_unreachable();
 }
 
