@@ -163,7 +163,11 @@ int uname(struct utsname *uts) {
     rc = 0;
   } else if (IsWindows()) {
     stpcpy(uts->sysname, "Windows");
+#ifdef __aarch64__
+    stpcpy(uts->machine, "aarch64");
+#else
     stpcpy(uts->machine, "x86_64");
+#endif
     GetNtVersion(uts->release);
     GetNtName(uts->nodename, kNtComputerNamePhysicalDnsHostname);
     GetNtName(uts->domainname, kNtComputerNamePhysicalDnsDomain);
