@@ -79,13 +79,13 @@ TEST(system, exit) {
 }
 
 TEST(system, testStdoutRedirect) {
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_EQ(0, system("./echo hello >hello.txt"));
   EXPECT_STREQ("hello\n", gc(xslurp("hello.txt", 0)));
 }
 
 TEST(system, testStdoutRedirect_withSpacesInFilename) {
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_EQ(0, system("./echo hello >\"hello there.txt\""));
   EXPECT_STREQ("hello\n", gc(xslurp("hello there.txt", 0)));
 }
@@ -107,7 +107,7 @@ TEST(system, testStderrRedirect_toStdout) {
   buf[1] = 0;
   buf[2] = 0;
   buf[3] = 0;
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_NE(-1, dup2(1, 2));
   success = false;
   if (GETEXITSTATUS(system("./echo aaa 2>&1")) == 0) {
@@ -174,7 +174,7 @@ TEST(system, kill) {
 }
 
 TEST(system, exitStatusPreservedAfterSemiColon) {
-  testlib_extract("/zip/false", "false", 0755);
+  testlib_extract(TESTLIB_ZIP "false", "false", 0755);
   ASSERT_EQ(1, GETEXITSTATUS(system("false;")));
   ASSERT_EQ(1, GETEXITSTATUS(system("false; ")));
   ASSERT_EQ(1, GETEXITSTATUS(system("./false;")));
@@ -220,7 +220,7 @@ TEST(system, allowsLoneCloseCurlyBrace) {
   ASSERT_EQ(5, read(pipefd[0], buf, 5));
   ASSERT_STREQ("aaa}\n", buf);
   bzero(buf, 6);
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_EQ(0, GETEXITSTATUS(system("./echo \"aaa\"}")));
   ASSERT_EQ(5, read(pipefd[0], buf, 5));
   ASSERT_STREQ("aaa}\n", buf);
@@ -228,7 +228,7 @@ TEST(system, allowsLoneCloseCurlyBrace) {
 }
 
 TEST(system, glob) {
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_EQ(0, system("./ec* aaa"));
   ASSERT_EQ(0, system("./ec?o aaa"));
 }
@@ -251,7 +251,7 @@ TEST(system, env) {
 TEST(system, pipelineCanOutputToFile) {
   ASSERT_EQ(0, GETEXITSTATUS(system("echo hello | tr a-z A-Z >res")));
   ASSERT_STREQ("HELLO\n", gc(xslurp("res", 0)));
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_EQ(0, GETEXITSTATUS(system("./echo hello | tr a-z A-Z >res")));
   ASSERT_STREQ("HELLO\n", gc(xslurp("res", 0)));
 }
@@ -265,7 +265,7 @@ TEST(system, pipelineCanOutputBackToSelf) {
   ASSERT_EQ(0, GETEXITSTATUS(system("echo hello | exec tr a-z A-Z")));
   ASSERT_SYS(0, 6, read(pipefd[0], buf, 16));
   ASSERT_STREQ("HELLO\n", buf);
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_EQ(0, GETEXITSTATUS(system("./echo hello | tr a-z A-Z")));
   ASSERT_SYS(0, 6, read(pipefd[0], buf, 16));
   ASSERT_STREQ("HELLO\n", buf);
@@ -276,7 +276,7 @@ TEST(system, pipelineCanOutputBackToSelf) {
 }
 
 TEST(system, bench) {
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   BENCHMARK(10, 1, system("./echo hi >/dev/null"));
   BENCHMARK(10, 1, system("echo hi >/dev/null"));
   BENCHMARK(10, 1, system("exit"));

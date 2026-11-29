@@ -90,29 +90,37 @@ TEST(zipdir, testDirectoryWithSyntheticOrMissingEntry) {
   ASSERT_SYS(0, 0, closedir(dir));
 }
 
+// readdir() without what apelink adds to /zip (see testlib_isapeasset)
+static struct dirent *readzip(DIR *dir) {
+  struct dirent *ent;
+  while ((ent = readdir(dir)) && testlib_isapeasset(ent->d_name)) {
+  }
+  return ent;
+}
+
 TEST(zipdir, testListZip) {
   const char *path = "/zip";
   ASSERT_NE(NULL, (dir = opendir(path)));
   ASSERT_EQ(0, telldir(dir));
-  ASSERT_NE(NULL, (ent = readdir(dir)));
+  ASSERT_NE(NULL, (ent = readzip(dir)));
   ASSERT_STREQ(".", ent->d_name);
   ASSERT_EQ(DT_DIR, ent->d_type);
-  ASSERT_NE(NULL, (ent = readdir(dir)));
+  ASSERT_NE(NULL, (ent = readzip(dir)));
   ASSERT_STREQ("..", ent->d_name);
   ASSERT_EQ(DT_DIR, ent->d_type);
-  ASSERT_NE(NULL, (ent = readdir(dir)));
-  ASSERT_STREQ("echo", ent->d_name);
+  ASSERT_NE(NULL, (ent = readzip(dir)));
+  ASSERT_STREQ("data", ent->d_name);
   ASSERT_EQ(DT_REG, ent->d_type);
-  ASSERT_NE(NULL, (ent = readdir(dir)));
+  ASSERT_NE(NULL, (ent = readzip(dir)));
   ASSERT_STREQ("libc", ent->d_name);
   ASSERT_EQ(DT_DIR, ent->d_type);
-  ASSERT_NE(NULL, (ent = readdir(dir)));
+  ASSERT_NE(NULL, (ent = readzip(dir)));
   ASSERT_STREQ("usr", ent->d_name);
   ASSERT_EQ(DT_DIR, ent->d_type);
-  ASSERT_NE(NULL, (ent = readdir(dir)));
+  ASSERT_NE(NULL, (ent = readzip(dir)));
   ASSERT_STREQ(".cosmo", ent->d_name);
   ASSERT_EQ(DT_REG, ent->d_type);
-  ASSERT_EQ(NULL, (ent = readdir(dir)));
+  ASSERT_EQ(NULL, (ent = readzip(dir)));
   ASSERT_SYS(0, 0, closedir(dir));
 }
 

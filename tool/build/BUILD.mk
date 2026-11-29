@@ -79,12 +79,16 @@ o/$(MODE)/tool/build/%.dbg:						\
 		$(APE_NO_MODIFY_SELF)
 	@$(APELINK)
 
-o/$(MODE)/tool/build/dso/sandbox-$(ARCH).so.zip.o			\
+o/$(MODE)/tool/build/dso/sandbox-$(ARCH).so.zip.o: private		\
+		ZIPOBJ_FLAGS +=						\
+			-B
+
+# programs that tests run go in /zip/$(ARCH)/, so a fat test can carry both
 o/$(MODE)/tool/build/false.zip.o					\
 o/$(MODE)/tool/build/echo.zip.o						\
 o/$(MODE)/tool/build/cocmd.zip.o: private				\
 		ZIPOBJ_FLAGS +=						\
-			-B
+			-B -P $(ARCH)
 
 # we need pic because:
 #   so it can be an LD_PRELOAD payload

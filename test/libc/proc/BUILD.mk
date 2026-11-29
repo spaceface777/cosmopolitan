@@ -219,7 +219,7 @@ o/$(MODE)/test/libc/proc/noleaks.elf.zip.o				\
 o/$(MODE)/test/libc/proc/zipread.elf.zip.o				\
 o/$(MODE)/test/libc/proc/zipread.zip.o: private		\
 		ZIPOBJ_FLAGS +=					\
-			-B
+			-B -P $(ARCH)
 
 o/$(MODE)/test/libc/proc/execve_test.runs:				\
 		private .SANDBOXED = 0  # for memfd_create()
