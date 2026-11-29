@@ -58,7 +58,10 @@ int main() {
     if (sigprocmask(SIG_SETMASK, &oldmask, NULL) != 0)
       return 4;
 
-    usleep(600000);
+    // the alarm is due 500ms from now. a loaded machine (a parallel
+    // build on a ci runner) can deliver it a good deal later than that
+    for (int t = 0; !signal_received && t < 50; t++)
+      usleep(100000);
 
     if (!signal_received)
       return 5;
