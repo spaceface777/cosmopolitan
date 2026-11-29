@@ -34,6 +34,7 @@ struct CosmoPib {
   char cwd[PATH_MAX];
   struct rlimit rlimit[RLIM_NLIMITS];  // bit reflected
   jmp_buf vforkret;
+  int vforkerrno;  // the parent's errno, which vfork() keeps
 };
 
 struct CosmoPib *__get_pib(void) libcesque pureconst;
