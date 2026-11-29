@@ -72,7 +72,7 @@ static int PrintBacktraceUsingAddr2line(int fd, const struct StackFrame *bp) {
     return -1;
   }
 
-  if (!(debugbin = FindDebugBinary())) {
+  if (!(debugbin = FindDebugElf())) {
     ShowHint("won't print addr2line backtrace because no debug binary");
     return -1;
   }
