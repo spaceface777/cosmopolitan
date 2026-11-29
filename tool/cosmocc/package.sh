@@ -25,7 +25,6 @@ _nproc() {
 TMPDIR=${TMPDIR:-/tmp}
 OUTDIR=${1:-cosmocc}
 APELINK=o/$(mode)/tool/build/apelink
-DEDUPE=o/$(mode)/tool/build/dedupe
 AMD64=${2:-x86_64}
 ARM64=${3:-aarch64}
 NPROC=$(($(_nproc)/2))
@@ -39,7 +38,7 @@ if ! MAKE=$(command -v gmake); then
 fi
 
 $MAKE -j$NPROC m= \
-  $APELINK $DEDUPE
+  $APELINK
 
 if ! APE=$(command -v ape); then
   case $(uname -s) in
@@ -300,8 +299,32 @@ rm -f bin/*-cpp
 rm -f bin/*-gcc-*
 rm -f bin/*-gprof
 rm -f bin/*-strings
+# the tools' other names, as cosmocc 4.0.2 has them: build systems ask for
+# the unknown-cosmo ones, and cc, cpp and c++. These are its only symlinks,
+# since some unzip programs on Windows make a symlink a text file
+for arch in aarch64 x86_64; do
+  ln -sf $arch-linux-cosmo-addr2line bin/$arch-unknown-cosmo-addr2line
+  ln -sf $arch-linux-cosmo-ar bin/$arch-unknown-cosmo-ar
+  ln -sf $arch-linux-cosmo-as bin/$arch-unknown-cosmo-as
+  ln -sf $arch-linux-cosmo-c++filt bin/$arch-unknown-cosmo-c++filt
+  ln -sf $arch-linux-cosmo-g++ bin/$arch-linux-cosmo-c++
+  ln -sf $arch-linux-cosmo-gcc bin/$arch-linux-cosmo-cc
+  ln -sf $arch-linux-cosmo-gcc bin/$arch-linux-cosmo-cpp
+  ln -sf $arch-linux-cosmo-nm bin/$arch-unknown-cosmo-nm
+  ln -sf $arch-linux-cosmo-objcopy bin/$arch-unknown-cosmo-objcopy
+  ln -sf $arch-linux-cosmo-objdump bin/$arch-unknown-cosmo-objdump
+  ln -sf $arch-linux-cosmo-readelf bin/$arch-unknown-cosmo-readelf
+  ln -sf $arch-linux-cosmo-strip bin/$arch-unknown-cosmo-strip
+  # cmp -s libexec/gcc/$arch-linux-cosmo/$GCCVER/ld.bfd libexec/gcc/$arch-linux-cosmo/$GCCVER/ld
+  # ln -sf ld.bfd libexec/gcc/$arch-linux-cosmo/$GCCVER/ld
+  # cmp -s libexec/gcc/$arch-linux-cosmo/$GCCVER/ld.bfd bin/$arch-linux-cosmo-ld
+  # ln -sf ../libexec/gcc/$arch-linux-cosmo/$GCCVER/ld.bfd bin/$arch-linux-cosmo-ld
+  cmp -s libexec/gcc/$arch-linux-cosmo/$GCCVER/as bin/$arch-linux-cosmo-as
+  ln -sf ../libexec/gcc/$arch-linux-cosmo/$GCCVER/as bin/$arch-linux-cosmo-as
+  cmp -s libexec/gcc/$arch-linux-cosmo/$GCCVER/ld.bfd bin/$arch-linux-cosmo-ld.bfd
+  ln -sf ../libexec/gcc/$arch-linux-cosmo/$GCCVER/ld.bfd bin/$arch-linux-cosmo-ld.bfd
+done
 cd "$OLD"
-$DEDUPE -s "$OUTDIR/"
 
 for arch in $AMD64 $ARM64; do
   mkdir -p "$OUTDIR/$arch-linux-cosmo/lib/"
