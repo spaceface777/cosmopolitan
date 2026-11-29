@@ -24,7 +24,12 @@
 #include "libc/sysv/pib.h"
 
 /**
- * Closes compressed object.
+ * Closes compressed object, and releases its file descriptor.
+ *
+ * On unix the system file descriptor is released last. once it's gone,
+ * dup() in another thread may get its number and make it a zip file
+ * descriptor, which wiping our entry afterwards would turn into a bare
+ * system file descriptor: reading it raised EBADF (zipos_test).
  *
  * @param fd is vetted by close()
  * @asyncsignalsafe
@@ -32,15 +37,15 @@
  */
 int __zipos_close(int fd) {
   int rc;
+  struct ZiposHandle *h;
+  h = (struct ZiposHandle *)(intptr_t)__get_pib()->fds.p[fd].handle;
+  __releasefd(fd);
   if (!IsWindows()) {
     rc = sys_close(fd);
   } else {
     rc = 0;  // no system file descriptor needed on nt
   }
-  if (!__vforked) {
-    struct ZiposHandle *h;
-    h = (struct ZiposHandle *)(intptr_t)__get_pib()->fds.p[fd].handle;
+  if (!__vforked)
     __zipos_drop(h);
-  }
   return rc;
 }

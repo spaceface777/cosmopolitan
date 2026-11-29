@@ -68,7 +68,7 @@ static int close_impl(int fd) {
       return ebadf();
     case kFdZip:
       if (_weaken(__zipos_close))
-        rc = _weaken(__zipos_close)(fd);
+        return _weaken(__zipos_close)(fd);  // which releases fd itself
       break;
 #if SupportsMetal()
     case kFdSerial:
