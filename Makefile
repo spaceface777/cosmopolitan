@@ -210,7 +210,7 @@ ifneq ($(TOOLCHAIN),)
 	rwcx:/tmp				\
 	rwcx:$(TMPDIR)				\
 	rx:/usr/bin/ape				\
-	rx:.cosmocc				\
+	rx:$(COSMOCC)				\
 	rx:build/bootstrap			\
 	libc/integral				\
 	rwc:/dev/shm				\
