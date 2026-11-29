@@ -55,6 +55,8 @@ static char *fmtf(float x) {
 }
 
 TEST(powl, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("27", gc(xdtoal(powl(3, 3))));
   EXPECT_STREQ("-27", gc(xdtoal(powl(-3, 3))));
 #if LDBL_MANT_DIG > 64
