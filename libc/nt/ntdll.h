@@ -63,6 +63,8 @@ NtStatus NtOpenFile(int64_t *out_FileHandle, uint32_t DesiredAccess,
                     struct NtIoStatusBlock *out_IoStatusBlock,
                     uint32_t ShareAccess, uint32_t OpenOptions);
 
+NtStatus NtOpenProcessToken(int64_t ProcessHandle, uint32_t DesiredAccess,
+                            int64_t *out_TokenHandle);
 NtStatus NtQueryInformationToken(int64_t TokenHandle,
                                  uint32_t TokenInformationClass,
                                  void *out_TokenInformation,
