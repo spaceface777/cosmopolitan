@@ -159,7 +159,7 @@ o/$(MODE)/test/libc/calls/tiny64.elf.zip.o				\
 o/$(MODE)/test/libc/calls/life-nomod.zip.o				\
 o/$(MODE)/test/libc/calls/life-classic.zip.o: private				\
 		ZIPOBJ_FLAGS +=						\
-			-B
+			-B -P $(ARCH)
 
 o/$(MODE)/test/libc/calls/ioctl_test.runs:				\
 		private .SANDBOXED = 0

@@ -120,7 +120,7 @@ TEST(posix_spawn, ape) {
   char *prog = "./life";
   char *args[] = {prog, 0};
   char *envs[] = {0};
-  testlib_extract("/zip/life", prog, 0755);
+  testlib_extract(TESTLIB_ZIP "life", prog, 0755);
   ASSERT_EQ(0, posix_spawn(&pid, prog, NULL, NULL, args, envs));
   ASSERT_NE(-1, waitpid(pid, &ws, 0));
   ASSERT_TRUE(WIFEXITED(ws));
@@ -136,7 +136,7 @@ TEST(posix_spawn, elf) {
   char *prog = "./life.elf";  // assimilate -bcef
   char *args[] = {prog, 0};
   char *envs[] = {0};
-  testlib_extract("/zip/life.elf", prog, 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", prog, 0755);
   ASSERT_EQ(0, posix_spawn(&pid, prog, NULL, NULL, args, envs));
   ASSERT_NE(-1, waitpid(pid, &ws, 0));
   ASSERT_TRUE(WIFEXITED(ws));
@@ -148,7 +148,7 @@ TEST(posix_spawn, pipe) {
   int p[2], pid, status;
   const char *pn = "./echo";
   posix_spawn_file_actions_t fa;
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_SYS(0, 0, pipe(p));
   ASSERT_EQ(0, posix_spawn_file_actions_init(&fa));
   ASSERT_EQ(0, posix_spawn_file_actions_addclose(&fa, p[0]));
@@ -169,7 +169,7 @@ TEST(posix_spawn, chdir) {
   char *args[] = {"cocmd", "-c", "cat hello.txt", 0};
   char *envs[] = {0};
   posix_spawn_file_actions_t fa;
-  testlib_extract("/zip/cocmd", "cocmd", 0755);
+  testlib_extract(TESTLIB_ZIP "cocmd", "cocmd", 0755);
   ASSERT_SYS(0, 0, mkdir("subdir", 0777));
   ASSERT_SYS(0, 0, xbarf("subdir/hello.txt", "hello\n", -1));
   ASSERT_SYS(0, 0, pipe2(p, O_CLOEXEC));
@@ -204,7 +204,7 @@ TEST(posix_spawn, torture) {
   signal(SIGUSR2, OhMyGoth);
   sigfillset(&allsig);
   if (!fileexists("echo")) {
-    testlib_extract("/zip/echo", "echo", 0755);
+    testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   }
   // XXX: NetBSD doesn't seem to let us set the scheduler to itself ;_;
   ASSERT_EQ(0, posix_spawnattr_init(&attr));
@@ -248,7 +248,7 @@ void *Torturer(void *arg) {
 TEST(posix_spawn, agony) {
   int i, n = 4;
   pthread_t *t = gc(malloc(sizeof(pthread_t) * n));
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   for (i = 0; i < n; ++i) {
     ASSERT_EQ(0, pthread_create(t + i, 0, Torturer, 0));
   }
@@ -272,7 +272,7 @@ TEST(posix_spawn, etxtbsy) {
   char *args[] = {prog, 0};
   char *envs[] = {0};
   sigset_t ss, old;
-  testlib_extract("/zip/life", prog, 0755);
+  testlib_extract(TESTLIB_ZIP "life", prog, 0755);
   for (int i = 0; i < 2; ++i) {
     sigemptyset(&ss);
     sigaddset(&ss, SIGUSR1);
@@ -386,9 +386,9 @@ BENCH(posix_spawn, bench) {
   creat("tiny64", 0755);
   write(3, kTinyLinuxExit, 128);
   close(3);
-  testlib_extract("/zip/life", "life", 0755);
-  testlib_extract("/zip/life.elf", "life.elf", 0755);
-  testlib_extract("/zip/life-pe", "life-pe", 0755);
+  testlib_extract(TESTLIB_ZIP "life", "life", 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", "life.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "life-pe", "life-pe", 0755);
   kprintf("%s %s (MODE=" MODE
           " rss=%'zu tiny64=%'zu life=%'zu life.elf=%'zu)\n",
           __describe_os(), GetHost(), GetRss(), GetSize("tiny64"),

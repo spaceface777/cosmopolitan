@@ -28,7 +28,7 @@ void SetUpOnce(void) {
 TEST(systemvpe, test) {
   ASSERT_SYS(0, 0, mkdir("bin", 0755));
   ASSERT_SYS(0, 0, setenv("PATH", "bin", true));
-  testlib_extract("/zip/life", "bin/life", 0755);
+  testlib_extract(TESTLIB_ZIP "life", "bin/life", 0755);
   ASSERT_SYS(0, 42 << 8,
              systemvpe("life", (char *[]){"life", 0}, (char *[]){0}));
 }

@@ -105,7 +105,7 @@ TEST(pledge, execpromises_notok) {
   if (IsOpenbsd())
     return;  // b/c testing linux bpf
   int ws, pid;
-  testlib_extract("/zip/sock.elf", "sock.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "sock.elf", "sock.elf", 0755);
   ASSERT_NE(-1, (pid = fork()));
   if (!pid) {
     putenv("COMDBG=REDACTED");
@@ -530,7 +530,7 @@ TEST(pledge, open_cpath) {
 TEST(pledge, execpromises_ok) {
   if (IsOpenbsd())
     return;  // b/c testing linux bpf
-  testlib_extract("/zip/life.elf", "life.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", "life.elf", 0755);
   int ws, pid;
   ASSERT_NE(-1, (pid = fork()));
   if (!pid) {
@@ -548,7 +548,7 @@ TEST(pledge, execpromises_notok1) {
   if (IsOpenbsd())
     return;  // b/c testing linux bpf
   int ws, pid;
-  testlib_extract("/zip/sock.elf", "sock.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "sock.elf", "sock.elf", 0755);
   ASSERT_NE(-1, (pid = fork()));
   if (!pid) {
     putenv("COMDBG=REDACTED");
@@ -565,7 +565,7 @@ TEST(pledge, execpromises_reducesAtExecOnLinux) {
   if (IsOpenbsd())
     return;  // b/c testing linux bpf
   int ws, pid;
-  testlib_extract("/zip/sock.elf", "sock.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "sock.elf", "sock.elf", 0755);
   ASSERT_NE(-1, (pid = fork()));
   if (!pid) {
     putenv("COMDBG=REDACTED");
@@ -584,7 +584,7 @@ TEST(pledge_openbsd, execpromisesIsNull_letsItDoAnything) {
   if (!IsOpenbsd())
     return;
   int ws, pid;
-  testlib_extract("/zip/sock.elf", "sock.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "sock.elf", "sock.elf", 0755);
   ASSERT_NE(-1, (pid = fork()));
   if (!pid) {
     ASSERT_SYS(0, 0, pledge("stdio exec", 0));
@@ -604,7 +604,7 @@ TEST(pledge_openbsd, execpromisesIsSuperset_letsItDoAnything) {
   if (!IsOpenbsd())
     return;
   int ws, pid;
-  testlib_extract("/zip/sock.elf", "sock.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "sock.elf", "sock.elf", 0755);
   ASSERT_NE(-1, (pid = fork()));
   if (!pid) {
     ASSERT_SYS(0, 0, pledge("stdio rpath exec", "stdio rpath tty inet"));
@@ -626,7 +626,7 @@ TEST(pledge_openbsd, execpromises_notok) {
   if (IsOpenbsd())
     return;  // mimmutable() ugh
   int ws, pid;
-  testlib_extract("/zip/sock.elf", "sock.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "sock.elf", "sock.elf", 0755);
   ASSERT_NE(-1, (pid = fork()));
   if (!pid) {
     putenv("COMDBG=REDACTED");
