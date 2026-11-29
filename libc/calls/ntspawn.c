@@ -48,6 +48,7 @@
 #include "libc/nt/thunk/msabi.h"
 #include "libc/proc/execve.internal.h"
 #include "libc/proc/ntspawn.h"
+#include "libc/serialize.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/at.h"
 #include "libc/sysv/errfuns.h"
@@ -121,21 +122,44 @@ textwindows static bool ntspawn_isape(const char16_t *path16) {
   return ok && got == 8 && IsApeMagic(buf);
 }
 
+// tells if a program is an arm64 elf, like those the build makes besides
+// its apes, which windows can't run, but the loader for arm64 windows can
+textwindows static bool ntspawn_iself(const char *p, size_t n) {
+  return n >= 20 && p[0] == 0x7f && p[1] == 'E' && p[2] == 'L' &&
+         p[3] == 'F' && p[4] == 2 && READ16LE(p + 18) == 183;  // EM_AARCH64
+}
+
+// gets the loader that this arm64 program runs in: our image is either
+// the loader cached for a fat ape, or an arm64 ape, whose pe image it is
+textwindows static bool ntspawn_ownloader(char16_t out[1024]) {
+#ifdef __aarch64__
+  uint32_t n = GetModuleFileName(0, out, 1024);
+  return n && n < 1024;
+#else
+  return false;
+#endif
+}
+
 // runs the arm64 program of a fat ape natively on an arm64 machine. its
 // x86-64 program would start the loader for arm64 windows too, but only
 // after windows has started it in the emulator, which takes much longer.
 // returns the loader to create the process with, and adds the ape's path
 // to the extra variables, or returns the ape if it must run emulated, or
-// null if it's open for writing, which windows won't run as a program
+// null if it's open for writing, which windows won't run as a program. an
+// arm64 elf runs in the loader that we run in, if we're an arm64 program
 textwindows static const char16_t *ntspawn_winarm(struct NtSpawnArgs *a,
                                                   struct SpawnBlock *sb,
-                                                  char *const **extravars) {
+                                                  char *const **extravars,
+                                                  bool elf) {
   static int8_t host;
   if (!host)
     host = __winarm_host() ? 1 : -1;
-  if (host < 0 || (a->envp && __getenv((char **)a->envp, "COSMO_EMULATE").s) ||
-      (a->extravars && __getenv((char **)a->extravars, "COSMO_EMULATE").s) ||
-      !__winarm_loader(sb->path, sb->loader))
+  if (elf ? !ntspawn_ownloader(sb->loader)
+          : host < 0 ||
+                (a->envp && __getenv((char **)a->envp, "COSMO_EMULATE").s) ||
+                (a->extravars &&
+                 __getenv((char **)a->extravars, "COSMO_EMULATE").s) ||
+                !__winarm_loader(sb->path, sb->loader))
     return sb->path;
   // windows won't start a program that a process has open for writing,
   // which it notices as it opens the image, but here the image is ours
@@ -190,9 +214,14 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
   // handle shebang
   size_t i = 0;  // represents space of sb->cmdline consumed
   bool native = true;  // not a cosmo program
+  bool elf = false;
   if (p[0] == 'M' && p[1] == 'Z') {
     // it's a windows executable
     native = !(got >= 8 && IsApeMagic(p));
+  } else if (ntspawn_iself(p, got)) {
+    // it's an arm64 cosmo program without the ape around it
+    native = false;
+    elf = true;
   } else if (p[0] == '#' && p[1] == '!') {
     p += 2;
     // make sure we got a complete first line
@@ -252,7 +281,7 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
     return e2big();
   const char16_t *image = sb->path;
   char *const *extravars = a->extravars;
-  if (!native && !(image = ntspawn_winarm(a, sb, &extravars)))
+  if (!native && !(image = ntspawn_winarm(a, sb, &extravars, elf)))
     return etxtbsy();
   if (mkntenvblock(sb->envblock, a->envp, extravars, sb->envbuf) == -1)
     return -1;
