@@ -17,6 +17,7 @@
 │ PERFORMANCE OF THIS SOFTWARE.                                                │
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include <errno.h>
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 
@@ -69,7 +70,11 @@ int main() {
   // TODO(jart): This should raise ERANGE.
   TEST(OK, hypot(DBL_MAX, DBL_MAX) == INFINITY);
 
-  // test accuracy assuming hypotl() is correct
+  // test accuracy assuming hypotl() is correct, which it isn't where
+  // windows on arm64 emulates the x87 with doubles
+  volatile long double one = 1;
+  if (one + LDBL_EPSILON == one)
+    return 0;
   union {
     long i;
     double f;

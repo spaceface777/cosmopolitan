@@ -36,6 +36,8 @@ void SetUp(void) {
 }
 
 TEST(ldexpl, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_EQ(rando, _ldexpl(rando, 0));
   EXPECT_STREQ("NAN", gc(xdtoal(_ldexpl(NAN, 0))));
   EXPECT_STREQ("-NAN", gc(xdtoal(_ldexpl(-NAN, 0))));
@@ -72,7 +74,8 @@ TEST(ldexp, test) {
   EXPECT_STREQ("INFINITY", gc(xdtoa(_ldexp(INFINITY, 1))));
   EXPECT_STREQ("-INFINITY", gc(xdtoa(_ldexp(-INFINITY, 1))));
 #ifndef NOX87
-  EXPECT_STREQ("16384", gc(xdtoa(log2l(LDBL_MAX))));
+  if (testlib_haslongdouble())  // windows on arm64 emulates x87 with doubles
+    EXPECT_STREQ("16384", gc(xdtoa(log2l(LDBL_MAX))));
 #else
   EXPECT_STREQ("1024", gc(xdtoa(log2l(LDBL_MAX))));
 #endif
@@ -97,7 +100,8 @@ TEST(ldexpf, test) {
   EXPECT_STREQ("INFINITY", gc(xdtoaf(_ldexpf(INFINITY, 1))));
   EXPECT_STREQ("-INFINITY", gc(xdtoaf(_ldexpf(-INFINITY, 1))));
 #ifndef NOX87
-  EXPECT_STREQ("16384", gc(xdtoaf(log2l(LDBL_MAX))));
+  if (testlib_haslongdouble())  // windows on arm64 emulates x87 with doubles
+    EXPECT_STREQ("16384", gc(xdtoaf(log2l(LDBL_MAX))));
 #endif
   EXPECT_STREQ(".00390625", gc(xdtoaf(_ldexpf(1, -8))));
   EXPECT_STREQ("0", gc(xdtoaf(_ldexpf(0, -8))));

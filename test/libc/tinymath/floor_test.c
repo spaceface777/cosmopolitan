@@ -45,6 +45,8 @@ TEST(floorf, test) {
 }
 
 TEST(floorl, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("3", gc(xdtoal(floorl(3))));
   EXPECT_STREQ("3", gc(xdtoal(floorl(3.14))));
   EXPECT_STREQ("-4", gc(xdtoal(floorl(-3.14))));

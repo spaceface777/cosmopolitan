@@ -49,6 +49,8 @@ TEST(truncf, test) {
 }
 
 TEST(truncl, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("3", gc(xdtoal(_truncl(3))));
   EXPECT_STREQ("3", gc(xdtoal(_truncl(3.14))));
   EXPECT_STREQ("-3", gc(xdtoal(_truncl(-3.14))));

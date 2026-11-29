@@ -83,6 +83,8 @@ TEST(hypotf, test) {
 }
 
 TEST(hypotll, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("0", gc(xdtoal(_hypotl(0, 0))));
   EXPECT_STREQ("3", gc(xdtoal(_hypotl(3, 0))));
   EXPECT_STREQ("3", gc(xdtoal(_hypotl(0, 3))));

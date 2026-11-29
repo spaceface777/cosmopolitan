@@ -75,6 +75,8 @@ TEST(roundf, test) {
 }
 
 TEST(roundl, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("-3", gc(xdtoa(_roundl(-2.5))));
   EXPECT_STREQ("-2", gc(xdtoa(_roundl(-1.5))));
   EXPECT_STREQ("-1", gc(xdtoa(_roundl(-.5))));
@@ -163,6 +165,8 @@ TEST(rintf, test) {
 }
 
 TEST(rintl, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("-2", gc(xdtoa(rintl(-2.5))));
   EXPECT_STREQ("-2", gc(xdtoa(rintl(-1.5))));
   EXPECT_STREQ("-0", gc(xdtoa(rintl(-.5))));
@@ -203,6 +207,8 @@ TEST(lround, test) {
 }
 
 TEST(lroundl, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_EQ(-3, _lroundl(-2.5));
   EXPECT_EQ(-2, _lroundl(-1.5));
   EXPECT_EQ(-1, _lroundl(-.5));

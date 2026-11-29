@@ -69,6 +69,7 @@ LIBC_TESTLIB_A_SRCS_C =						\
 	libc/testlib/getcore.c					\
 	libc/testlib/geterrno.c					\
 	libc/testlib/getinterrupts.c				\
+	libc/testlib/haslongdouble.c				\
 	libc/testlib/globals.c					\
 	libc/testlib/hexequals.c				\
 	libc/testlib/incrementfailed.c				\

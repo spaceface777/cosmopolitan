@@ -26,6 +26,8 @@ float _exp10f(float) asm("exp10f");
 long double _exp10l(long double) asm("exp10l");
 
 TEST(exp10l, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("1", gc(xdtoal(_exp10l(0))));
   EXPECT_STREQ("1", gc(xdtoal(_exp10l(-0.))));
   EXPECT_STREQ(".01", gc(xdtoal(_exp10l(-2.))));
