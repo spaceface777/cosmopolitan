@@ -1,0 +1,51 @@
+# Times python and ninja on hosted runners: natively and emulated on Windows ARM64, and natively
+# elsewhere for reference. The binaries come from the winarm64-bench-tools-1 release (see its
+# notes); bench.ps1 and bench.sh in it describe the variants.
+
+name: bench
+
+on:
+  push:
+    branches:
+      - "winarm64-bench"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-11-arm, variants: "native,emulated"}
+          - {os: windows-2025, variants: "x86"}
+          - {os: ubuntu-24.04-arm, variants: "aarch64"}
+          - {os: ubuntu-24.04, variants: "x86"}
+          - {os: macos-15, variants: "aarch64"}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: fetch the tools
+        run: |
+          curl -fsSL -o bench.tar.gz https://github.com/${{ github.repository }}/releases/download/winarm64-bench-tools-1/bench.tar.gz
+          tar xzf bench.tar.gz
+      - if: runner.os == 'Linux'
+        name: let the shell run APEs (Ubuntu sends MZ files to Mono)
+        run: |
+          for f in /proc/sys/fs/binfmt_misc/*; do
+            grep -qs '^magic 4d5a' "$f" && echo 0 | sudo tee "$f" >/dev/null || true
+          done
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor).Name
+          ./tools/bench.ps1 (Resolve-Path tools).Path 2 "${{ matrix.variants }}"
+      - if: runner.os != 'Windows'
+        run: |
+          uname -a
+          for i in 1 2; do sh tools/bench.sh "$PWD/tools" ${{ matrix.variants }}; done
