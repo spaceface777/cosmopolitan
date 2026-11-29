@@ -22,6 +22,8 @@
 #include "libc/x/x.h"
 
 TEST(exp2l, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_STREQ("16", gc(xdtoal(exp2l(4))));
   EXPECT_STREQ("16", gc(xdtoa(exp2(4))));
   EXPECT_STREQ("16", gc(xdtoaf(exp2f(4))));

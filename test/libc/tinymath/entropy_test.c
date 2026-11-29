@@ -26,6 +26,8 @@
 #include "libc/x/x.h"
 
 TEST(cosmo_entropy, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   cosmo_entropy(kMoby, 1000);
   EXPECT_EQ(00, lroundl(10 * cosmo_entropy("            ", 12)));
   EXPECT_EQ(16, lroundl(10 * cosmo_entropy("abcabcabcabc", 12)));
@@ -34,6 +36,8 @@ TEST(cosmo_entropy, test) {
 }
 
 TEST(cosmo_entropy, testElfExecutable) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_EQ(19, lroundl(10 * cosmo_entropy("\
 \x7f\x45\x4c\x46\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\
 \x03\x00\x3e\x00\x01\x00\x00\x00\x18\xd7\x00\x00\x00\x00\x00\x00\
@@ -71,6 +75,8 @@ TEST(cosmo_entropy, testElfExecutable) {
 }
 
 TEST(cosmo_entropy, testApeExecutable) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_EQ(53, lroundl(10 * cosmo_entropy("\
 \x7f\x45\x4c\x46\x02\x01\x01\x09\x00\x00\x00\x00\x00\x00\x00\x00\
 \x02\x00\x3e\x00\x01\x00\x00\x00\x0a\x11\x40\x00\x00\x00\x00\x00\
@@ -108,6 +114,8 @@ TEST(cosmo_entropy, testApeExecutable) {
 }
 
 TEST(cosmo_entropy, testDevUrandom) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_EQ(76, lroundl(10 * cosmo_entropy("\
 \x67\xa6\x8f\x6f\x6f\x01\xa4\x60\xa5\x5a\x6a\xfa\x06\xfd\xbb\xbe\
 \xe4\x73\x2f\xc4\x20\x25\xd9\xb2\x78\x7d\x9f\xaf\x5d\x03\x49\x01\

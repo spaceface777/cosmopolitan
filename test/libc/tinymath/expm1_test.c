@@ -54,6 +54,8 @@ TEST(expm1, test) {
 }
 
 TEST(expm1l, test) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
 #ifndef NOX87
   EXPECT_STREQ("1.718281828459045", gc(xdtoal(_expm1l(1))));
   EXPECT_STREQ("1.718281828459045", gc(xdtoal(expl(1) - 1)));
