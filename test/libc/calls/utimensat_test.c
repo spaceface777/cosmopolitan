@@ -152,7 +152,8 @@ TEST(futimens, test2) {
     ASSERT_EQ(st.st_mtime, birth);
   }
   // NetBSD doesn't appear to change ctime even though it says it does
-  if (!IsNetbsd() && !(IsFreebsd() && IsAarch64())) {
+  // and APFS on macOS doesn't change it when only the access time changes
+  if (!IsNetbsd() && !(IsFreebsd() && IsAarch64()) && !IsXnu()) {
     ASSERT_GT(st.st_ctime, birth);
     ASSERT_EQ(st.st_ctime, st.st_atime);
     ASSERT_GT(st.st_ctime, st.st_mtime);
