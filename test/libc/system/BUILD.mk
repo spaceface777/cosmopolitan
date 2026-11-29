@@ -105,8 +105,9 @@ o/$(MODE)/test/libc/system/systemvpe_test.dbg:			\
 	@$(APELINK)
 
 
-o/$(MODE)/test/libc/system/popen_test.zip.o: private ZIPOBJ_FLAGS += -B
-o/$(MODE)/test/libc/system/popen_test.dbg.zip.o: private ZIPOBJ_FLAGS += -B
+# programs that tests run go in /zip/$(ARCH)/, so a fat test can carry both
+o/$(MODE)/test/libc/system/popen_test.zip.o: private ZIPOBJ_FLAGS += -B -P $(ARCH)
+o/$(MODE)/test/libc/system/popen_test.dbg.zip.o: private ZIPOBJ_FLAGS += -B -P $(ARCH)
 
 $(TEST_LIBC_SYSTEM_OBJS): test/libc/system/BUILD.mk
 

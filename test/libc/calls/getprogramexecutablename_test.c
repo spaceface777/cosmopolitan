@@ -199,7 +199,7 @@ TEST(GetProgramExecutableName, nullArgvAPELoader) {
   //             in posix_spawn_test.c
   if (skiptests || IsOpenbsd() || IsXnu() || IsWindows() || IsMetal())
     return;
-  testlib_extract("/zip/ape.elf", "ape.elf", 0555);
+  testlib_extract(TESTLIB_ZIP "ape.elf", "ape.elf", 0555);
   char *prog = "./ape.elf";
   SPAWN(fork);
   execve(prog, (char *const[]){prog, "-", self, NULL}, (char *[]){0});
@@ -211,7 +211,7 @@ TEST(GetProgramExecutableName, elf) {
   if (skiptests || IsOpenbsd() || IsXnu() || IsWindows() || IsMetal())
     return;
   char buf[BUFSIZ];
-  testlib_extract("/zip/gpenchild.elf", "test.elf", 0555);
+  testlib_extract(TESTLIB_ZIP "gpenchild.elf", "test.elf", 0555);
   ASSERT_NE(NULL, getcwd(buf, BUFSIZ - 5));
   stpcpy(buf + strlen(buf), "/test.elf");
   SPAWN(fork);

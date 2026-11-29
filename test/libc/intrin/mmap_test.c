@@ -382,7 +382,7 @@ TEST(mmap, mapPrivate_writesDontChangeFile) {
   EXPECT_NE(-1, close(fd));
 }
 
-static const char *ziposLifePath = "/zip/life.elf";
+static const char *ziposLifePath = TESTLIB_ZIP "life.elf";
 
 TEST(mmap, ziposCannotBeShared) {
   int fd;

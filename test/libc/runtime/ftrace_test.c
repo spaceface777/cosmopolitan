@@ -34,7 +34,7 @@ TEST(ftrace, test) {
     return;
   }
   const char *ftraceasm;
-  testlib_extract("/zip/ftraceasm.txt", "ftraceasm.txt", 0755);
+  testlib_extract(TESTLIB_ZIP "ftraceasm.txt", "ftraceasm.txt", 0755);
   ftraceasm = gc(xslurp("ftraceasm.txt", 0));
 #ifdef __x86_64__
   if (strstr(ftraceasm, "%xmm") ||  //

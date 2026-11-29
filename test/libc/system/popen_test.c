@@ -87,7 +87,7 @@ void CheckForFdLeaks(void) {
 
 TEST(popen, command) {
   char foo[6];
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   ASSERT_NE(NULL, (f = popen("./echo hello", "r")));
   ASSERT_NE(NULL, fgets(foo, sizeof(foo), f));
   ASSERT_STREQ("hello", foo);
@@ -187,7 +187,7 @@ void *Worker(void *arg) {
 TEST(popen, torture) {
   int i, n = 4;
   pthread_t *t = gc(malloc(sizeof(pthread_t) * n));
-  testlib_extract("/zip/echo", "echo", 0755);
+  testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
   for (i = 0; i < n; ++i)
     ASSERT_EQ(0, pthread_create(t + i, 0, Worker, 0));
   for (i = 0; i < n; ++i)

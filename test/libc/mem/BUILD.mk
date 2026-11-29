@@ -94,13 +94,13 @@ o/$(MODE)/test/libc/mem/prog/life.elf:				\
 
 o/$(MODE)/test/libc/mem/prog/life.elf.zip.o: private		\
 		ZIPOBJ_FLAGS +=					\
-			-B
+			-B -P $(ARCH)
 
 ################################################################################
 
 o/$(MODE)/test/libc/mem/prog/life.zip.o: private		\
 		ZIPOBJ_FLAGS +=					\
-			-B
+			-B -P $(ARCH)
 
 ################################################################################
 
@@ -125,7 +125,7 @@ o/$(MODE)/test/libc/mem/prog/sock.elf:				\
 
 o/$(MODE)/test/libc/mem/prog/sock.elf.zip.o: private		\
 		ZIPOBJ_FLAGS +=					\
-			-B
+			-B -P $(ARCH)
 
 ################################################################################
 
