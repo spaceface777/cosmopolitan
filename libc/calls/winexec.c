@@ -73,15 +73,15 @@ textwindows int IsWindowsExecutable(int64_t handle, const char16_t *path) {
     }
   }
 
-  // read first two bytes of file
+  // read first four bytes of file
   // access() and stat() aren't cancelation points
-  char buf[2] = {0};
+  char buf[4] = {0};
   BLOCK_SIGNALS;
   intptr_t hEvent;
   if ((hEvent = CreateEventTls())) {
     uint32_t got;
     struct NtOverlapped overlap = {.hEvent = hEvent};
-    if (!ReadFile(handle, buf, 2, &got, &overlap) &&
+    if (!ReadFile(handle, buf, 4, &got, &overlap) &&
         GetLastError() == kNtErrorIoPending) {
       GetOverlappedResult(handle, &overlap, &got, true);
     }
@@ -89,7 +89,10 @@ textwindows int IsWindowsExecutable(int64_t handle, const char16_t *path) {
   }
   ALLOW_SIGNALS;
 
-  // it's an executable if it starts with `MZ` or `#!`
+  // it's an executable if it starts with `MZ` or `#!`, or if it's an elf
+  // and we're an arm64 program, which spawns them through the ape loader
   return (buf[0] == 'M' && buf[1] == 'Z') ||  //
-         (buf[0] == '#' && buf[1] == '!');
+         (buf[0] == '#' && buf[1] == '!') ||  //
+         (IsAarch64() && buf[0] == 0x7f && buf[1] == 'E' && buf[2] == 'L' &&
+          buf[3] == 'F');
 }
