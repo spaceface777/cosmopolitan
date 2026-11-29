@@ -39,6 +39,7 @@
 
 static struct {
   atomic_uint once;
+  atomic_int iself;  // 1 if res is an elf binary, -1 if not, 0 if unknown
   const char *res;
   char buf[PATH_MAX];
 } g_comdbg;
@@ -100,6 +101,7 @@ static void FindDebugBinaryInit(void) {
     return;
   if ((comdbg = getenv("COMDBG"))) {
     g_comdbg.res = comdbg;
+    g_comdbg.iself = 1;
     return;
   }
   char *prog = GetProgramExecutableName();
@@ -108,10 +110,25 @@ static void FindDebugBinaryInit(void) {
     strlcat(g_comdbg.buf, kDbgExts[i], sizeof(g_comdbg.buf));
     if (IsMyDebugBinary(g_comdbg.buf)) {
       g_comdbg.res = g_comdbg.buf;
+      g_comdbg.iself = 1;
       return;
     }
   }
   g_comdbg.res = prog;
+}
+
+static bool IsMyElf(const char *path) {
+  int fd, e = errno;
+  bool res = false;
+  unsigned char ehdr[20];
+  if ((fd = open(path, O_RDONLY | O_CLOEXEC, 0)) != -1) {
+    res = pread(fd, ehdr, sizeof(ehdr), 0) == sizeof(ehdr) &&
+          READ32LE(ehdr) == READ32LE("\177ELF") &&
+          READ16LE(ehdr + 18) == GetElfMachine();
+    close(fd);
+  }
+  errno = e;
+  return res;
 }
 
 /**
@@ -127,6 +144,25 @@ static void FindDebugBinaryInit(void) {
 const char *FindDebugBinary(void) {
   cosmo_once(&g_comdbg.once, FindDebugBinaryInit);
   return g_comdbg.res;
+}
+
+/**
+ * Returns path of the ELF binary with this program's symbols, or null.
+ *
+ * FindDebugBinary() returns the program itself when it finds no debug
+ * binary. That's no use to tools such as addr2line if the program is an
+ * APE, which they can't read: it doesn't start with an ELF header. This
+ * checks the program only when called, so starting programs costs no
+ * more.
+ *
+ * @asyncsignalsafe
+ */
+const char *FindDebugElf(void) {
+  int iself;
+  cosmo_once(&g_comdbg.once, FindDebugBinaryInit);
+  if (!(iself = g_comdbg.iself))
+    g_comdbg.iself = iself = g_comdbg.res && IsMyElf(g_comdbg.res) ? 1 : -1;
+  return iself > 0 ? g_comdbg.res : 0;
 }
 
 // pay startup cost to make this signal safe from the user's perspective
