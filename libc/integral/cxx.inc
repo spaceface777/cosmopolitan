@@ -35,8 +35,10 @@ struct __cxx_choose_expr<false, _T, _U> {
 #endif
 #endif
 
-#ifdef __aarch64__
-/* todo jart whyyyy */
+#if defined(__aarch64__) && !defined(__FLT16_MANT_DIG__)
+/* C++ compilers without _Float16 (GCC before 13): its storage format,
+   as __fp16. Those with it (__FLT16_MANT_DIG__) keep the real type,
+   whose arithmetic __fp16's, promoted to float, isn't. */
 #define _Float16 __fp16
 #endif
 
