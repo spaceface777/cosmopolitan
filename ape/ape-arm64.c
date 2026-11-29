@@ -264,10 +264,20 @@ static int memcmp8(const void *a, const char *b) {
   return 0;
 }
 
+static int IsArm64Elf(const struct Ehdr *e) {
+  return e->ident[0] == 0x7f && e->ident[1] == 'E' && e->ident[2] == 'L' &&
+         e->ident[3] == 'F' && e->ident[4] == 2 && e->machine == EM_AARCH64;
+}
+
 // Finds the AArch64 ELF header in the APE shell script's printf statements,
-// exactly as ape/ape-m1.c does.
+// exactly as ape/ape-m1.c does, or takes the file as an ELF if it is one,
+// like the AArch64 programs that the build makes besides the APEs.
 static int FindElf(u64 n) {
   static u8 buf[sizeof(struct Ehdr)];
+  if (n >= sizeof(struct Ehdr) && IsArm64Elf((struct Ehdr *)g_head)) {
+    memcpy(&g_ehdr, g_head, sizeof(g_ehdr));
+    return 1;
+  }
   if (n < 8) return 0;
   if (memcmp8(g_head, "MZqFpD='") && memcmp8(g_head, "jartsr='") &&
       memcmp8(g_head, "APEDBG='"))
