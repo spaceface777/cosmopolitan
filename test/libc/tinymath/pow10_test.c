@@ -20,6 +20,8 @@
 #include "libc/testlib/testlib.h"
 
 TEST(pow10, testLdbl) {
+  if (!testlib_haslongdouble())
+    return;  // windows on arm64 emulates the x87 with doubles
   EXPECT_LDBL_EQ(1, pow10l(0));
   EXPECT_LDBL_EQ(10, pow10l(1));
   EXPECT_LDBL_EQ(100, pow10l(2));
