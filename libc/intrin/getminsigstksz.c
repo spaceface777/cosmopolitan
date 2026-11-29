@@ -20,6 +20,7 @@
 #include "libc/calls/ucontext.h"
 #include "libc/dce.h"
 #include "libc/intrin/getauxval.h"
+#include "libc/macros.h"
 #include "libc/runtime/runtime.h"
 #include "libc/sysv/consts/auxv.h"
 #include "libc/sysv/consts/ss.h"
@@ -57,6 +58,14 @@ long __get_minsigstksz(void) {
     //    that isn't the case, then this should be increased a bit more
     //    noting that if 1024 is used then kprintf should print refusal
     //
+    // 4. On Windows nothing pushes a kernel frame: __sig_crash() puts a
+    //    siginfo and ucontext on the alternate stack itself, which take
+    //    more than the table's 2048 bytes on AArch64, whose ucontext has
+    //    4096 bytes reserved, so count them like the overhead in item 2
+    //
+    if (IsWindows())
+      return MAX(_MINSIGSTKSZ,
+                 sizeof(struct ucontext) + sizeof(struct siginfo) + 1024);
     return _MINSIGSTKSZ;
   }
 }
