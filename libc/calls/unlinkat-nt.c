@@ -16,12 +16,16 @@
 │ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR             │
 │ PERFORMANCE OF THIS SOFTWARE.                                                │
 ╚─────────────────────────────────────────────────────────────────────────────*/
+#include "libc/calls/syscall-nt.internal.h"
 #include "libc/calls/syscall_support-nt.internal.h"
+#include "libc/dce.h"
 #include "libc/errno.h"
 #include "libc/limits.h"
 #include "libc/nt/enum/fileflagandattributes.h"
+#include "libc/nt/errors.h"
 #include "libc/nt/files.h"
 #include "libc/nt/runtime.h"
+#include "libc/nt/synchronization.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/at.h"
 #include "libc/sysv/errfuns.h"
@@ -74,15 +78,29 @@ textwindows int sys_unlinkat_nt(int dirfd, const char *path, int flags) {
     if (!SetFileAttributes(path16, dwFileAttrs & ~kNtFileAttributeReadonly))
       return eacces();
 
-  // now delete the file
+  // now delete the file. on windows on arm64, the cache service of the
+  // x86-64 emulator (XtaCache) keeps an x86-64 program open for a while
+  // after it exits, about 40ms, and it can't be deleted till then. so a
+  // file that windows won't let us delete there gets a second chance,
+  // and more, waiting up to a second in all
   bool32 ok;
-  if (dwFileAttrs & kNtFileAttributeDirectory) {
-    ok = RemoveDirectory(path16);
-  } else {
-    ok = DeleteFile(path16);
+  uint32_t dwErrorCode;
+  for (uint32_t ms = 1;; ms <<= 1) {
+    if (dwFileAttrs & kNtFileAttributeDirectory) {
+      ok = RemoveDirectory(path16);
+    } else {
+      ok = DeleteFile(path16);
+    }
+    if (ok)
+      break;
+    dwErrorCode = GetLastError();
+    if ((dwErrorCode != kNtErrorAccessDenied &&
+         dwErrorCode != kNtErrorSharingViolation) ||
+        ms > 512 || !SupportsWindows() || !__winarm_host())
+      break;
+    SleepEx(ms, false);
   }
   if (!ok) {
-    uint32_t dwErrorCode = GetLastError();
     if (dwFileAttrs & kNtFileAttributeReadonly)
       SetFileAttributes(path16, dwFileAttrs);
     errno = __errno_windows2linux(dwErrorCode);
