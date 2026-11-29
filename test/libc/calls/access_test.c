@@ -100,6 +100,7 @@ TEST(access, longPathTmp) {
   char comp[17];
   sprintf(comp, "/%ld", i);
   char path[PATH_MAX] = "/tmp";  // going to be about 512 chars
+  strlcat(path, comp, PATH_MAX);  // which rmrf() removes below
   for (int i = 0; i < 32; ++i)
     strlcat(path, "/xxxxxxxxxxxxxxx", PATH_MAX);
   ASSERT_SYS(0, 0, makedirs(path, 0755));
