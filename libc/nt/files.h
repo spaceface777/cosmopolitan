@@ -210,6 +210,8 @@ uint32_t GetFinalPathNameByHandle(int64_t hFile, char16_t *out_path,
 
 uint32_t GetFullPathName(const char16_t *lpFileName, uint32_t nBufferLength,
                          char16_t *lpBuffer, char16_t **lpFilePart);
+uint32_t GetLongPathName(const char16_t *lpszShortPath,
+                         char16_t *out_lpszLongPath, uint32_t cchBuffer);
 uint32_t GetShortPathName(const char16_t *lpszLongPath,
                           char16_t *out_lpszShortPath, uint32_t cchBuffer);
 
