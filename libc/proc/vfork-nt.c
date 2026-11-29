@@ -67,6 +67,7 @@ textwindows dontinstrument wontreturn static void sys_vfork_nt_finish(
   struct Cursor *c, *c2;
   pid = self->pid;
   handle = self->proc->hProcess;
+  int e = self->vforkerrno;
   for (int fd = 0; fd < self->fds.n; ++fd)
     if (self->fds.p[fd].kind != kFdEmpty)
       if (self->fds.p[fd].kind != kFdReserved)
@@ -86,6 +87,7 @@ textwindows dontinstrument wontreturn static void sys_vfork_nt_finish(
   }
   SetEvent(handle);
   atomic_store(&tib->tib_sigmask, sigmask);
+  errno = e;  // the parent's, not what the child left
   sys_vfork_nt_return(jb, pid);
 }
 
@@ -109,7 +111,8 @@ textwindows dontinstrument void sys_vfork_nt_exit(uint32_t dwExitCode) {
   sys_vfork_nt_finish(self, tib, sigmask);
 }
 
-textwindows static int sys_vfork_nt_impl(jmp_buf jb, struct CosmoTib *tib) {
+textwindows static int sys_vfork_nt_impl(jmp_buf jb, struct CosmoTib *tib,
+                                         int e) {
   struct CosmoPib *parent, *child;
   if (tib->tib_flags & TIB_FLAG_VFORKED)
     return enotsup();  // who would vfork in a vfork
@@ -149,6 +152,7 @@ AllocateFdsMap:
   __fds_lock();
   memcpy(child, parent, sizeof(struct CosmoPib));
   memcpy(child->vforkret, jb, sizeof(jmp_buf));
+  child->vforkerrno = e;
   if (c != child->fds.c) {
     __fds_unlock();
     munmap(fdp, c);
@@ -199,11 +203,13 @@ AllocateFdsMap:
 
 textwindows void sys_vfork_nt(jmp_buf jb) {
   int rc;
+  int e = errno;
   struct CosmoTib *tib = __get_tls_win32();
   sigset_t sigmask = atomic_exchange(&tib->tib_sigmask, -1);
   if (_weaken(kloghandle))
     _weaken(kloghandle)();
-  rc = sys_vfork_nt_impl(jb, tib);
+  if ((rc = sys_vfork_nt_impl(jb, tib, e)) != -1)
+    errno = e;
   atomic_store(&tib->tib_sigmask, sigmask);
   sys_vfork_nt_return(jb, rc);
 }

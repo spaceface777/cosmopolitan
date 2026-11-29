@@ -139,6 +139,8 @@ vfork:
 	ldp	x29,x30,[sp],16
 #endif
 
+	sub	x9,x28,#1024		// sizeof(CosmoTib)
+	ldr	w10,[x9,0x3c]		// avoid question of @vforksafe errno
 	adrp	x8,__hostos
 	ldr	w8,[x8,#:lo12:__hostos]
 	tbnz	w8,5,1f			// bit 5 is freebsd
@@ -153,7 +155,7 @@ vfork:
 	svc	0			// call kernel
 	bcc	2f			// jump if not carry
 	neg	x0,x0			// linux style errno
-2:
+2:	str	w10,[x9,0x3c]		// restore errno
 
 //	if (!rc) {
 //	  __get_tls()->tib_flags |= TIB_FLAG_VFORKED;
