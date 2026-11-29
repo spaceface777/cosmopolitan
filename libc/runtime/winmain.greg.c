@@ -264,15 +264,17 @@ abi wontreturn static void WinInit(const char16_t *cmdline) {
       GetCurrentProcess(), stackaddr, stacksize, kNtMemReserve | kNtMemCommit,
       ((intptr_t)ape_stack_prot & PROT_EXEC) ? kNtPageExecuteReadwrite
                                              : kNtPageReadwrite);
-  uint32_t oldattr;
-  __imp_VirtualProtectEx(GetCurrentProcess(), stackaddr, GetGuardSize(),
-                         kNtPageReadwrite | kNtPageGuard, &oldattr);
+  uint32_t oldattr;  // the guard page, above room for its exception
+  __imp_VirtualProtectEx(GetCurrentProcess(), stackaddr + GetStackRoom(),
+                         GetGuardSize(), kNtPageReadwrite | kNtPageGuard,
+                         &oldattr);
   if (_weaken(__maps_init))
     _weaken(__maps_init)();
   if (_weaken(__maps_stack)) {
     struct NtSystemInfo si;
     __imp_GetSystemInfo(&si);
-    _weaken(__maps_stack)(stackaddr, si.dwPageSize, GetGuardSize(), stacksize,
+    _weaken(__maps_stack)(stackaddr, si.dwPageSize,
+                          GetStackRoom() + GetGuardSize(), stacksize,
                           (intptr_t)ape_stack_prot);
   }
   struct WinArgs *wa =

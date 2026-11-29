@@ -112,10 +112,21 @@ textstartup void __maps_stack(char *stackaddr, int pagesz, int guardsize,
   __maps.stack.flags = MAP_PRIVATE | MAP_ANONYMOUS;
   __maps_adder(&__maps.stack, pagesz);
   if (guardsize) {
-    __maps.guard.addr = stackaddr;
-    __maps.guard.size = guardsize;
+    // a windows stack has room beneath its guard, for the exception of
+    // a stack overflow, which windows raises on the stack: GetStackRoom
+    int room = guardsize > GetStackRoom() ? GetStackRoom() : 0;
+    if (room) {
+      __maps.room.addr = stackaddr;
+      __maps.room.size = room;
+      __maps.room.prot = PROT_READ | PROT_WRITE;
+      __maps.room.hand = MAPS_VIRTUAL;
+      __maps.room.flags = MAP_PRIVATE | MAP_ANONYMOUS;
+      __maps_adder(&__maps.room, pagesz);
+    }
+    __maps.guard.addr = stackaddr + room;
+    __maps.guard.size = guardsize - room;
     __maps.guard.prot = PROT_NONE | PROT_GUARD;
-    __maps.guard.hand = MAPS_VIRTUAL;
+    __maps.guard.hand = room ? MAPS_SUBREGION : MAPS_VIRTUAL;
     __maps.guard.flags = MAP_PRIVATE | MAP_ANONYMOUS;
     __maps_adder(&__maps.guard, pagesz);
   } else {

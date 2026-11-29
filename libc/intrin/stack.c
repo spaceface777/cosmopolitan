@@ -34,6 +34,7 @@
 #include "libc/limits.h"
 #include "libc/macros.h"
 #include "libc/runtime/runtime.h"
+#include "libc/runtime/stack.h"
 #include "libc/sock/internal.h"
 #include "libc/sysv/consts/map.h"
 #include "libc/sysv/consts/posix.h"
@@ -221,8 +222,8 @@ static errno_t cosmo_stack_munmap(char *stackaddr, size_t stacksize,
                                   size_t guardsize) {
   errno_t r = 0;
   errno_t e = errno;
-  if (!munmap(stackaddr - guardsize,  //
-              guardsize + stacksize)) {
+  if (!munmap(stackaddr - guardsize - GetStackRoom(),  //
+              GetStackRoom() + guardsize + stacksize)) {
     r = errno;
     errno = e;
   }
@@ -410,21 +411,22 @@ errno_t cosmo_stack_alloc(size_t *inout_stacksize,  //
         return err;
       }
     } else {
-      char *map = mmap(0, guardsize + stacksize, PROT_READ | PROT_WRITE,
+      size_t room = GetStackRoom();  // stays read-write, beneath the guard
+      char *map = mmap(0, room + guardsize + stacksize, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
       if (map == MAP_FAILED) {
         errno_t err = errno;
         errno = olde;
         return err;
       }
-      stackaddr = map + guardsize;
+      stackaddr = map + room + guardsize;
       if (IsOpenbsd())
         if (!TellOpenbsdThisIsStackMemory(stackaddr, stacksize))
           notpossible;
       if (guardsize) {
-        if (mprotect(map, guardsize, PROT_NONE | PROT_GUARD)) {
+        if (mprotect(map + room, guardsize, PROT_NONE | PROT_GUARD)) {
           errno_t err = errno;
-          munmap(map, guardsize + stacksize);
+          munmap(map, room + guardsize + stacksize);
           errno = olde;
           return err;
         }

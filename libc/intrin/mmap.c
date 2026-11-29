@@ -490,7 +490,9 @@ textwindows static struct MapsResv *__maps_arena(size_t need) {
   int e = errno;
   struct MapsResv *r;
   size_t size = MAX(NT_CHUNK, NTUP(need));
-  char *s0 = __maps.guard.size ? __maps.guard.addr : __maps.stack.addr;
+  char *s0 = __maps.room.size    ? __maps.room.addr
+             : __maps.guard.size ? __maps.guard.addr
+                                 : __maps.stack.addr;
   char *s1 = __maps.stack.addr + __maps.stack.size;
   char *top = __maps.arena_low ? __maps.arena_low : (char *)NT_ARENA_TOP;
   for (int tries = 0; tries < 16 && (uintptr_t)top > size; ++tries) {

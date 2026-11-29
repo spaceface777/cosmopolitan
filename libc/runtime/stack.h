@@ -1,6 +1,7 @@
 #ifdef _COSMO_SOURCE
 #ifndef COSMOPOLITAN_LIBC_RUNTIME_STACK_H_
 #define COSMOPOLITAN_LIBC_RUNTIME_STACK_H_
+#include "libc/dce.h"
 #include "libc/runtime/runtime.h"
 
 /**
@@ -19,6 +20,17 @@
  * This is the max cpu page size of supported architectures.
  */
 #define GetGuardSize() __pagesize
+
+/**
+ * Returns the room that a stack keeps beneath its guard pages.
+ *
+ * Windows raises the exception of a stack overflow on the overflowed
+ * stack, in the guard page that it un-guards, which doesn't always hold
+ * it: under the x86-64 emulation of Windows on ARM64, the exception took
+ * more than the page, and the process died before its handler ran. So
+ * Windows stacks have this much read-write memory beneath their guard.
+ */
+#define GetStackRoom() (IsWindows() ? 12288 : 0)
 
 /**
  * Makes program stack executable if declared, e.g.

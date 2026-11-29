@@ -108,6 +108,7 @@ struct Maps {
   size_t pages;
   struct Map stack;
   struct Map guard;
+  struct Map room; /* beneath the guard page on windows (GetGuardSize) */
   char *arena_low;
   int resvs;
   struct MapsResv resv[MAPS_RESV_MAX];
