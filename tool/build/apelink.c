@@ -1460,6 +1460,35 @@ static char *GenerateMacho(char *p, struct Input *in) {
   return p;
 }
 
+// The PE header from ape.lds gives each section the file offset of its
+// RVA, as in the APE that objcopy lays out by address. apelink copies the
+// ELF file instead, where ld may put a segment further than its address:
+// a read-only segment with 64 KiB alignment did. So each section's file
+// offset in the image is taken from the PT_LOAD that holds it.
+static void LocatePeSections(struct Input *in) {
+  struct NtImageNtHeaders *pe = in->pe;
+  struct NtImageSectionHeader *sections =
+      (struct NtImageSectionHeader *)((char *)&pe->OptionalHeader +
+                                      pe->FileHeader.SizeOfOptionalHeader);
+  if ((char *)(sections + pe->FileHeader.NumberOfSections) >
+      in->map + in->size)
+    Die(in->path, "PE section table overflows image");
+  for (int i = 0; i < pe->FileHeader.NumberOfSections; ++i) {
+    if (!sections[i].SizeOfRawData)
+      continue;
+    uint64_t vaddr = pe->OptionalHeader.ImageBase + sections[i].VirtualAddress;
+    for (int j = 0; j < in->elf->e_phnum; ++j) {
+      Elf64_Phdr *phdr = GetElfProgramHeaderAddress(in->elf, in->size, j);
+      if (phdr->p_type == PT_LOAD && phdr->p_filesz &&
+          phdr->p_vaddr <= vaddr && vaddr < phdr->p_vaddr + phdr->p_filesz) {
+        sections[i].PointerToRawData =
+            phdr->p_offset + (vaddr - phdr->p_vaddr) - in->minload;
+        break;
+      }
+    }
+  }
+}
+
 // The PE header extends .data to the page-aligned start of .bss, but the
 // last PT_LOAD segment ends with the last section that has contents.
 // These differ when a section follows .data (e.g. an orphan section).
@@ -1504,6 +1533,7 @@ static void ValidatePortableExecutable(struct Input *in) {
     Die(in->path, "ape_pe symbol headers corrupted");
   in->pe_offset = off;
   in->pe = (struct NtImageNtHeaders *)(in->map + off);
+  LocatePeSections(in);
   in->pe_padding = GetPePadding(in);
   in->size_of_pe_headers = ValidatePeImage(
       in->map + in->minload, in->maxload - in->minload + in->pe_padding,
