@@ -17,19 +17,30 @@
 │ PERFORMANCE OF THIS SOFTWARE.                                                │
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include "libc/calls/internal.h"
-#include "libc/intrin/atomic.h"
-#include "libc/macros.h"
-#include "libc/nt/accounting.h"
+#include "libc/nt/enum/accessmask.h"
+#include "libc/nt/enum/tokeninformationclass.h"
+#include "libc/nt/ntdll.h"
+#include "libc/nt/runtime.h"
 #include "libc/str/str.h"
 
+// hashes the user sid of our access token. ntdll has everything needed,
+// so unlike GetUserName() this loads no dlls and doesn't call the lsa,
+// which made the first getuid() or stat() cost each process a few ms
 textwindows uint32_t sys_getuid_nt(void) {
   uint32_t tmp;
   static unsigned uid;
   if (!(tmp = uid)) {
-    char16_t buf[257];
-    uint32_t size = ARRAYLEN(buf);
-    GetUserName(&buf, &size);
-    tmp = __fnv(buf, size >> 1) & 32767;
+    int64_t tok;
+    if (!NtOpenProcessToken(-1, kNtTokenQuery, &tok)) {
+      uint32_t size;
+      uint64_t buf[16];  // TOKEN_USER: a SID_AND_ATTRIBUTES, then the sid
+      if (!NtQueryInformationToken(tok, kNtTokenUser, buf, sizeof(buf),
+                                   &size)) {
+        const unsigned char *sid = (const unsigned char *)buf[0];
+        tmp = __fnv(sid, 8 + 4 * sid[1]) & 32767;  // sid[1]: subauthorities
+      }
+      CloseHandle(tok);
+    }
     if (!tmp)
       ++tmp;
     uid = tmp;
