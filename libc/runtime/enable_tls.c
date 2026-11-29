@@ -254,8 +254,8 @@ textstartup void __enable_tls(void) {
   // inherit signal stuff passed by execve
   if (IsWindows()) {
     atomic_init(&tib->tib_sigmask, ParseMask(__getenv(environ, "_MASK").s));
-    atomic_init(__get_pib()->sigpending,
-                ParseMask(__getenv(environ, "_SIGS").s));
+    atomic_fetch_or(__get_pib()->sigpending,
+                    ParseMask(__getenv(environ, "_SIGS").s));
     sigset_t igns = ParseMask(__getenv(environ, "_IGNS").s);
     while (igns) {
       int sig = bsfl(igns) + 1;

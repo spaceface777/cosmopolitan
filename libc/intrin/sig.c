@@ -627,6 +627,7 @@ textwindows static void __sig_generate_impl(int sig, int sic) {
   struct Dll *e;
   struct CosmoPib *pib = __get_pib();
   struct PosixThread *pt, *mark = 0;
+  bool deadly = false;
   if (sig == SIGKILL)
     __sig_terminate(sig);
   if (__sig_is_stop_signal(sig))
@@ -637,12 +638,18 @@ textwindows static void __sig_generate_impl(int sig, int sic) {
     return;
   }
   if (pib->sighandrvas[sig - 1] == (intptr_t)SIG_DFL) {
-    if (!__sig_is_stop_signal(sig))
-      __sig_terminate(sig);
-    if (!(sig = __sig_stop(sig)))
-      return;
-    if (__sig_ignored(sig))
-      return;
+    if (!__sig_is_stop_signal(sig)) {
+      // this kills the process, but only once a thread can take it: it
+      // stays pending while all threads block it, as posix says. execve
+      // relies on that, as its old process blocks signals while the new
+      // one starts with the same pid
+      deadly = true;
+    } else {
+      if (!(sig = __sig_stop(sig)))
+        return;
+      if (__sig_ignored(sig))
+        return;
+    }
   }
   __sig_lock();
   sigset_t pending = atomic_load(__get_pib()->sigpending);
@@ -678,7 +685,10 @@ textwindows static void __sig_generate_impl(int sig, int sic) {
     }
   }
   _pthread_unlock();
-  if (mark) {
+  if (mark && deadly) {
+    _pthread_unref(mark);
+    __sig_terminate(sig);
+  } else if (mark) {
     // no lock needed since current thread is nameless and formless
     __sig_killer(mark, sig, sic);
     _pthread_unref(mark);
