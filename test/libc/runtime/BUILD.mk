@@ -98,7 +98,7 @@ o/$(MODE)/test/libc/runtime/prog/ftraceasm.txt:				\
 	@$(OBJDUMP) -d $< >$@
 o/$(MODE)/test/libc/runtime/prog/ftraceasm.txt.zip.o: private		\
 		ZIPOBJ_FLAGS +=						\
-			-B
+			-B -P $(ARCH)
 
 .PHONY: o/$(MODE)/test/libc/runtime
 o/$(MODE)/test/libc/runtime:						\

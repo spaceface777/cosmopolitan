@@ -105,6 +105,7 @@ o/$(MODE)/tool/hello/launch:				\
 		$(ELF2PE)
 	@$(COMPILE) -AELF2PE $(ELF2PE) -o $@ $<
 
-o/$(MODE)/tool/hello/life-pe.ape.zip.o: private ZIPOBJ_FLAGS += -B
+# programs that tests run go in /zip/$(ARCH)/, so a fat test can carry both
+o/$(MODE)/tool/hello/life-pe.ape.zip.o: private ZIPOBJ_FLAGS += -B -P $(ARCH)
 
 $(TOOL_HELLO_OBJS): tool/hello/BUILD.mk
