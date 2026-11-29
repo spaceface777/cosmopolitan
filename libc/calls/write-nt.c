@@ -98,6 +98,8 @@ textwindows static ssize_t sys_write_nt_impl(int fd, void *data, size_t size,
       return epipe();
     case kNtErrorAccessDenied:  // write doesn't return EACCESS
       return ebadf();
+    case kNtErrorInvalidUserBuffer:  // size beyond the buffer, to a file
+      return efault();               // not EMSGSIZE, as for a socket
     default:
       return __winerr();
   }
