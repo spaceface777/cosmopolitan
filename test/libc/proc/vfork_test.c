@@ -22,6 +22,7 @@
 #include "libc/calls/struct/sigaction.h"
 #include "libc/calls/struct/sigset.h"
 #include "libc/dce.h"
+#include "libc/errno.h"
 #include "libc/intrin/kprintf.h"
 #include "libc/proc/proc.h"
 #include "libc/runtime/runtime.h"
@@ -109,4 +110,20 @@ TEST(vfork, null) {
   EXPECT_SYS(0, 4, open("/dev/null", O_RDONLY));
   EXPECT_SYS(0, 0, close(3));
   EXPECT_SYS(0, 0, close(4));
+}
+
+TEST(vfork, childErrno_staysInChild) {
+  errno = 0;
+  int pid = vfork();
+  EXPECT_NE(-1, pid);
+  if (!pid) {
+    close(-1);  // EBADF, in memory the parent shares
+    execve("/nonexistent/vfork_test", (char *[]){0}, (char *[]){0});
+    _Exit(23);
+  }
+  EXPECT_EQ(0, errno);
+  int ws;
+  EXPECT_EQ(pid, waitpid(pid, &ws, 0));
+  EXPECT_TRUE(WIFEXITED(ws));
+  EXPECT_EQ(23, WEXITSTATUS(ws));
 }
