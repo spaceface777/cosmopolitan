@@ -261,7 +261,28 @@ static textwindows bool sys_fork_nt_placed_fail(int line, void *addr,
   return false;
 }
 
-textwindows static bool sys_fork_nt_placed(int64_t proc) {
+// the stack pointer of the thread that forks. the child returns from
+// fork() into the frames above it, so what's below it is dead
+static textwindows char *sys_fork_nt_sp(void) {
+  char *sp;
+#ifdef __x86_64__
+  __asm__ volatile("mov\t%%rsp,%0" : "=r"(sp));
+#else
+  __asm__ volatile("mov\t%0,sp" : "=r"(sp));
+#endif
+  return sp;
+}
+
+// where the child's copy of [p,q) has to start: the forking thread's
+// stack is copied from sp up, which saves copying the whole of it,
+// typically megabytes, mostly never used
+static textwindows char *sys_fork_nt_live(char *p, char *q, char *sp) {
+  if (p <= sp && sp < q)
+    return (char *)((uintptr_t)sp & -__pagesize);
+  return p;
+}
+
+textwindows static bool sys_fork_nt_placed(int64_t proc, char *sp) {
   for (int i = 0; i < __maps.resvs; ++i) {
     struct MapsResv *r = __maps.resv + i;
     char *rend = r->addr + r->size;
@@ -311,7 +332,8 @@ textwindows static bool sys_fork_nt_placed(int64_t proc) {
         bool hidden = !(map->prot & PROT_READ);
         if (hidden && !VirtualProtect(p, q - p, kNtPageReadonly, &old))
           return sys_fork_nt_placed_fail(__LINE__, p, q - p);
-        bool ok = !!WriteProcessMemory(proc, p, p, q - p, 0);
+        char *live = sys_fork_nt_live(p, q, sp);
+        bool ok = !!WriteProcessMemory(proc, live, live, q - live, 0);
         if (hidden)
           VirtualProtect(p, q - p, old, &old);
         if (!ok)
@@ -508,7 +530,8 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   }
 
   // copy placeholder reservations
-  ok = ok && sys_fork_nt_placed(procinfo.hProcess);
+  char *sp = sys_fork_nt_sp();
+  ok = ok && sys_fork_nt_placed(procinfo.hProcess, sp);
 
   // copy private memory maps
   int alloc_prot = -1;
@@ -564,9 +587,9 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
     if (!(map->prot & PROT_READ))
       ok = ok && !!VirtualProtect(map->addr, map->size, kNtPageReadwrite,
                                   &parent_old_protect);
-    ok = ok &&
-         !!WriteProcessMemory(procinfo.hProcess, map->addr, map->addr,
-                              (map->size + __pagesize - 1) & -__pagesize, 0);
+    char *end = map->addr + ((map->size + __pagesize - 1) & -__pagesize);
+    char *live = sys_fork_nt_live(map->addr, end, sp);
+    ok = ok && !!WriteProcessMemory(procinfo.hProcess, live, live, end - live, 0);
     if (map->prot != alloc_prot) {
       uint32_t child_old_protect;
       ok = ok &&
