@@ -341,14 +341,16 @@ abi int64_t WinMain(int64_t hInstance, int64_t hPrevInstance,
   pib->rlimit[RLIMIT_NOFILE].rlim_cur = ~1024L;
 
   if ((pib->pid = WinGetPid(u"_COSMO_PID"))) {
+    // keeps the signals pending for our pid: execve() passes those that
+    // it saw in $_SIGS, but more may come while we start
     if (!(pib->sigpending = __sig_map_process(pib->pid, kNtOpenAlways)))
       pib->sigpending = &__fake_process_signals;
   } else {
     pib->pid = __generate_pid(&pib->sigpending);
+    atomic_store_explicit(pib->sigpending, 0, memory_order_release);
   }
   if (!WinMainCwd(pib))
     return 9;
-  atomic_store_explicit(pib->sigpending, 0, memory_order_release);
   cmdline = __imp_GetCommandLineW();
   ftrace_enabled(+1);
   if (_weaken(WinSockInit))
