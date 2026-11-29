@@ -208,10 +208,14 @@ abi static void WinInitEnviron(char16_t (*buf)[257]) {
   if (!HasEnvironmentVariable(u"TERM"))
     __imp_SetEnvironmentVariableW(u"TERM", u"xterm-256color");
 
-  // define $USER as GetUserName() if not set
-  // Windows doesn't define this environment variable by default
+  // define $USER as $USERNAME, or GetUserName(), if not set
+  // Windows doesn't define this environment variable by default, but
+  // has $USERNAME, which saves us loading advapi32 and calling the lsa
   uint32_t vsize = 257;
-  if (!HasEnvironmentVariable(u"USER") && __imp_GetUserNameW(buf, &vsize))
+  if (!HasEnvironmentVariable(u"USER") &&
+      ((vsize = __imp_GetEnvironmentVariableW(u"USERNAME", tmp16, 257)) &&
+           vsize < 257 ||
+       (vsize = 257, __imp_GetUserNameW(buf, &vsize))))
     __imp_SetEnvironmentVariableW(u"USER", tmp16);
 
   // define $HOME as $HOMEDRIVE$HOMEPATH if not set
