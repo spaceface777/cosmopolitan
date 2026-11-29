@@ -99,7 +99,7 @@ o/$(MODE)/test/libc/runtime/prog/ftraceasm.txt:				\
 	@$(OBJDUMP) -d $< >$@
 o/$(MODE)/test/libc/runtime/prog/ftraceasm.txt.zip.o: private		\
 		ZIPOBJ_FLAGS +=						\
-			-B
+			-B -P $(ARCH)
 
 o/$(MODE)/test/libc/runtime/foreign_tls_test.runs:			\
 		private .SANDBOXED = 0

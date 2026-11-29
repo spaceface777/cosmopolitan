@@ -6,6 +6,20 @@ COSMOPOLITAN_C_START_
 ╚────────────────────────────────────────────────────────────────────────────│*/
 
 /**
+ * Directory of the programs that a test embeds to run, e.g.
+ *
+ *     testlib_extract(TESTLIB_ZIP "echo", "echo", 0755);
+ *
+ * They go under the architecture they were built for, as in
+ * /zip/x86_64/echo, since a fat test carries the programs of both.
+ */
+#ifdef __x86_64__
+#define TESTLIB_ZIP "/zip/x86_64/"
+#else
+#define TESTLIB_ZIP "/zip/aarch64/"
+#endif
+
+/**
  * Declares test case function.
  *
  * Test cases are guaranteed by the linker to be run in order, sorted by
@@ -394,6 +408,7 @@ void testlib_runallbenchmarks(void);
 bool testlib_pokememory(const void *);
 bool testlib_memoryexists(const void *);
 bool testlib_haslongdouble(void);
+bool testlib_isapeasset(const char *);
 void testlib_runtestcases(const testfn_t *, const testfn_t *, testfn_t);
 void testlib_runfixtures(const testfn_t *, const testfn_t *,
                          const struct TestFixture *,

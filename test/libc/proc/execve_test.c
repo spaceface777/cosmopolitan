@@ -88,8 +88,8 @@ TEST(execve, testArgPassing) {
   int i;
   char ibuf[12], buf[8];
   const char *prog = "./execve_test_prog1";
-  testlib_extract("/zip/execve_test_prog1", prog, 0755);
-  testlib_extract("/zip/execve_test_prog2", "execve_test_prog2", 0755);
+  testlib_extract(TESTLIB_ZIP "execve_test_prog1", prog, 0755);
+  testlib_extract(TESTLIB_ZIP "execve_test_prog2", "execve_test_prog2", 0755);
   for (i = 0; i < N; ++i) {
     FormatInt32(ibuf, i);
     GenBuf(buf, i);
@@ -101,7 +101,7 @@ TEST(execve, testArgPassing) {
 }
 
 TEST(execve, APEwithZipos) {
-  testlib_extract("/zip/zipread", "zipread", 0555);
+  testlib_extract(TESTLIB_ZIP "zipread", "zipread", 0555);
   char *zipread = realpath("zipread", NULL);
   ASSERT_NE(NULL, zipread);
   SPAWN(fork);
@@ -114,7 +114,7 @@ TEST(execve, APEwithZipos) {
 TEST(execve, elf) {
   if (!SupportsElf)
     return;
-  testlib_extract("/zip/echo.elf", "echo", 0555);
+  testlib_extract(TESTLIB_ZIP "echo.elf", "echo", 0555);
   ASSERT_SYS(0, 0, pipe2(fds, o_cloexec));
   SPAWN(vfork);
   ASSERT_SYS(0, 1, dup2(4, 1));
@@ -136,7 +136,7 @@ TEST(execve, elfIsUnreadable_mayBeExecuted) {
   if (IsAarch64() && IsQemuUser()) {
     return;
   }
-  testlib_extract("/zip/echo.elf", "echo", 0111);
+  testlib_extract(TESTLIB_ZIP "echo.elf", "echo", 0111);
   ASSERT_SYS(0, 0, pipe2(fds, o_cloexec));
   SPAWN(vfork);
   ASSERT_SYS(0, 1, dup2(4, 1));
@@ -157,7 +157,7 @@ TEST(execve, ziposWithoutSupport) {
     return;
   SPAWN(fork);
   ASSERT_SYS(ENOTSUP, -1,
-             execve("/zip/life-nozip", (char *const[]){0}, (char *const[]){0}));
+             execve(TESTLIB_ZIP "life-nozip", (char *const[]){0}, (char *const[]){0}));
   _exit(0);
   EXITS(0);
 }
@@ -168,7 +168,7 @@ TEST(execve, ziposELF) {
   if (!SupportsZiposFexecve)
     return;
   SPAWN(fork);
-  execve("/zip/life-nozip.elf", (char *const[]){0}, (char *const[]){0});
+  execve(TESTLIB_ZIP "life-nozip.elf", (char *const[]){0}, (char *const[]){0});
   kprintf("execve failed: %m\n");
   EXITS(42);
 }
@@ -181,7 +181,7 @@ TEST(execve, ziposELFNoFdLeaks) {
   if (IsAarch64() && IsQemuUser())
     return;
   SPAWN(fork);
-  execve("/zip/noleaks.elf", (char *const[]){0}, (char *const[]){0});
+  execve(TESTLIB_ZIP "noleaks.elf", (char *const[]){0}, (char *const[]){0});
   kprintf("execve failed: %m\n");
   EXITS(42);
 }
@@ -192,7 +192,7 @@ TEST(execve, ziposELFwithZipos) {
   if (!SupportsZiposFexecve)
     return;
   SPAWN(fork);
-  execve("/zip/zipread.elf", (char *const[]){0}, (char *const[]){0});
+  execve(TESTLIB_ZIP "zipread.elf", (char *const[]){0}, (char *const[]){0});
   kprintf("execve failed: %m\n");
   EXITS(42);
 }
@@ -201,7 +201,7 @@ TEST(execve, ziposAPE) {
   if (!SupportsZiposFexecve)
     return;
   SPAWN(fork);
-  execve("/zip/life-nozip", (char *const[]){0}, (char *const[]){0});
+  execve(TESTLIB_ZIP "life-nozip", (char *const[]){0}, (char *const[]){0});
   kprintf("execve failed: %m\n");
   EXITS(42);
 }
@@ -210,7 +210,7 @@ TEST(execve, ziposAPEwithZipos) {
   if (!SupportsZiposFexecve)
     return;
   SPAWN(fork);
-  execve("/zip/zipread", (char *const[]){0}, (char *const[]){0});
+  execve(TESTLIB_ZIP "zipread", (char *const[]){0}, (char *const[]){0});
   kprintf("execve failed: %m\n");
   EXITS(42);
 }
@@ -221,7 +221,7 @@ TEST(execve, ziposVforked) {
   }
   SPAWN(vfork);
   ASSERT_SYS(ENOTSUP, -1,
-             execve("/zip/life-nozip", (char *const[]){0}, (char *const[]){0}));
+             execve(TESTLIB_ZIP "life-nozip", (char *const[]){0}, (char *const[]){0}));
   _exit(0);
   EXITS(0);
 }

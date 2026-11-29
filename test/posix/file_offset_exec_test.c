@@ -21,6 +21,13 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+// the build embeds the program under its architecture (see TESTLIB_ZIP)
+#ifdef __x86_64__
+#define TESTLIB_ZIP "/zip/x86_64/"
+#else
+#define TESTLIB_ZIP "/zip/aarch64/"
+#endif
+
 // test that lseek() is shared across execve()
 
 __static_yoink("zipos");
@@ -49,7 +56,7 @@ int main() {
     return 2;
   if (fchmod(exefd, 0755))
     return 3;
-  if ((zipfd = open("/zip/file_offset_exec_prog", O_RDONLY)) == -1)
+  if ((zipfd = open(TESTLIB_ZIP "file_offset_exec_prog", O_RDONLY)) == -1)
     return 4;
   for (;;) {
     char chunk[512];

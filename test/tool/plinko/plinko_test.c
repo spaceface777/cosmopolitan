@@ -19,7 +19,11 @@
 #include "libc/testlib/testlib.h"
 
 __static_yoink("zipos");
-__static_yoink("plinko");
+#ifdef __x86_64__
+__static_yoink("x86_64/plinko");  // see TESTLIB_ZIP
+#else
+__static_yoink("aarch64/plinko");
+#endif
 __static_yoink("library.lisp");
 __static_yoink("library_test.lisp");
 __static_yoink("plan_test.lisp");
@@ -50,7 +54,7 @@ void SetUpOnce(void) {
   int fdin, fdout;
   testlib_enable_tmp_setup_teardown_once();
   ASSERT_NE(-1, mkdir("bin", 0755));
-  ASSERT_NE(-1, (fdin = open("/zip/plinko", O_RDONLY)));
+  ASSERT_NE(-1, (fdin = open(TESTLIB_ZIP "plinko", O_RDONLY)));
   ASSERT_NE(-1, (fdout = creat("bin/plinko", 0755)));
   ASSERT_NE(-1, copyfd(fdin, fdout, -1));
   EXPECT_EQ(0, close(fdout));

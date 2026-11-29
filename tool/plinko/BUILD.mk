@@ -91,7 +91,11 @@ $(TOOL_PLINKO_MAIN_OBJS): tool/plinko/BUILD.mk
 o/$(MODE)/tool/plinko/plinko.zip.o:			\
 		o/$(MODE)/tool/plinko/plinko
 
-o/$(MODE)/tool/plinko/plinko.zip.o			\
+# programs that tests run go in /zip/$(ARCH)/, so a fat test can carry both
+o/$(MODE)/tool/plinko/plinko.zip.o: private		\
+		ZIPOBJ_FLAGS +=				\
+			-B -P $(ARCH)
+
 o/$(MODE)/tool/plinko/library.lisp.zip.o		\
 o/$(MODE)/tool/plinko/binarytrees.lisp.zip.o		\
 o/$(MODE)/tool/plinko/algebra.lisp.zip.o		\

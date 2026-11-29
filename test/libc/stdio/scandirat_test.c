@@ -67,9 +67,14 @@ TEST(scandir, test) {
   free(list);
 }
 
+// skips what apelink adds to /zip (see testlib_isapeasset)
+static int notapeasset(const struct dirent *ent) {
+  return !testlib_isapeasset(ent->d_name);
+}
+
 TEST(scandir, zip) {
   struct dirent **list;
-  int n = scandir("/zip", &list, NULL, alphasort);
+  int n = scandir("/zip", &list, notapeasset, alphasort);
   ASSERT_EQ(4, n);
   ASSERT_STREQ(".", list[0]->d_name);
   ASSERT_EQ(24, list[0]->d_reclen);
@@ -83,10 +88,10 @@ TEST(scandir, zip) {
   ASSERT_EQ(32, list[2]->d_reclen);
   ASSERT_EQ(DT_REG, list[2]->d_type);
   ASSERT_EQ(ino("/zip/.cosmo"), list[2]->d_ino);
-  ASSERT_STREQ("echo", list[3]->d_name);
+  ASSERT_STREQ("data", list[3]->d_name);
   ASSERT_EQ(24, list[3]->d_reclen);
   ASSERT_EQ(DT_REG, list[3]->d_type);
-  ASSERT_EQ(ino("/zip/echo"), list[3]->d_ino);
+  ASSERT_EQ(ino("/zip/data"), list[3]->d_ino);
   ASSERT_EQ(NULL, list[4]);
   while (n)
     free(list[--n]);

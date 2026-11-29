@@ -61,7 +61,7 @@ o/$(MODE)/test/libc/stdio/%.dbg:				\
 		$(TEST_LIBC_STDIO_DEPS)				\
 		o/$(MODE)/test/libc/stdio/%.o			\
 		o/$(MODE)/test/libc/stdio/stdio.pkg		\
-		o/$(MODE)/tool/build/echo.zip.o			\
+		o/$(MODE)/test/libc/stdio/data.zip.o		\
 		$(LIBC_TESTMAIN)				\
 		$(CRT)						\
 		$(APE_NO_MODIFY_SELF)
@@ -72,6 +72,9 @@ $(TEST_LIBC_STDIO_OBJS): private				\
 			-fno-builtin
 
 $(TEST_LIBC_STDIO_OBJS): test/libc/stdio/BUILD.mk
+
+# a file for the tests that list /zip, the same in every build
+o/$(MODE)/test/libc/stdio/data.zip.o: private ZIPOBJ_FLAGS += -B
 
 o/$(MODE)/test/libc/stdio/dirstream_test.runs:			\
 		private .UNVEIL = r:/etc r:/

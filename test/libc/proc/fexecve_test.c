@@ -77,7 +77,7 @@ TEST(fexecve, elf) {
   if ((IsTiny() && !IsLinux()) || (IsAarch64() && IsQemuUser())) {
     open_flags &= ~O_CLOEXEC;
   }
-  testlib_extract("/zip/life-nozip.elf", "life-nozip.elf", 0555);
+  testlib_extract(TESTLIB_ZIP "life-nozip.elf", "life-nozip.elf", 0555);
   SPAWN(vfork);
   ASSERT_SYS(0, 3, open("life-nozip.elf", open_flags));
   ASSERT_SYS(
@@ -90,7 +90,7 @@ TEST(fexecve, elf) {
 TEST(fexecve, elfWithZipos) {
   if (!SupportsElf)
     return;
-  testlib_extract("/zip/zipread.elf", "zipread.elf", 0555);
+  testlib_extract(TESTLIB_ZIP "zipread.elf", "zipread.elf", 0555);
   SPAWN(vfork);
   ASSERT_SYS(0, 3, open("zipread.elf", O_RDONLY));
   ASSERT_SYS(0, 0,
@@ -105,7 +105,7 @@ TEST(fexecve, elfWithZiposCloexec) {
     return;
   if ((IsTiny() && !IsLinux()) || (IsAarch64() && IsQemuUser()))
     return;
-  testlib_extract("/zip/zipread.elf", "zipread.elf", 0555);
+  testlib_extract(TESTLIB_ZIP "zipread.elf", "zipread.elf", 0555);
   SPAWN(vfork);
   ASSERT_SYS(0, 3, open("zipread.elf", O_RDONLY | O_CLOEXEC));
   ASSERT_SYS(0, 0,
@@ -122,7 +122,7 @@ TEST(fexecve, elfIsUnreadable_mayBeExecuted) {
     extracted_mode = 0555;
     open_flags &= ~O_CLOEXEC;
   }
-  testlib_extract("/zip/echo.elf", "echo", extracted_mode);
+  testlib_extract(TESTLIB_ZIP "echo.elf", "echo", extracted_mode);
   ASSERT_SYS(0, 0, pipe2(fds, O_CLOEXEC));
   SPAWN(vfork);
   ASSERT_SYS(0, 1, dup2(4, 1));
@@ -141,7 +141,7 @@ TEST(fexecve, elfIsUnreadable_mayBeExecuted) {
 TEST(fexecve, memfd_create) {
   if (!SupportsMemfdCreate)
     return;
-  int life_fd = open("/zip/life-nozip.elf", O_RDONLY);
+  int life_fd = open(TESTLIB_ZIP "life-nozip.elf", O_RDONLY);
   ASSERT_NE(-1, life_fd);
   const int memfd_flags = (IsAarch64() && IsQemuUser()) ? 0 : MFD_CLOEXEC;
   int fd = sys_memfd_create("foo", memfd_flags);
@@ -167,7 +167,7 @@ TEST(fexecve, memfd_create) {
 TEST(fexecve, APE) {
   if (IsTiny() && IsWindows())
     return;
-  testlib_extract("/zip/life-nozip", "life-nozip", 0555);
+  testlib_extract(TESTLIB_ZIP "life-nozip", "life-nozip", 0555);
   SPAWN(vfork);
   int fd = open("life-nozip", O_RDONLY);
   ASSERT_NE(-1, fd);
@@ -178,7 +178,7 @@ TEST(fexecve, APE) {
 TEST(fexecve, APEwithZipos) {
   if (IsTiny() && IsWindows())
     return;
-  testlib_extract("/zip/zipread", "zipread", 0555);
+  testlib_extract(TESTLIB_ZIP "zipread", "zipread", 0555);
   SPAWN(vfork);
   int fd = open("zipread", O_RDONLY);
   ASSERT_NE(-1, fd);
@@ -189,7 +189,7 @@ TEST(fexecve, APEwithZipos) {
 TEST(fexecve, ziposELF) {
   if (!SupportsElf || !SupportsZiposFexecve)
     return;
-  int fd = open("/zip/life-nozip.elf", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "life-nozip.elf", O_RDONLY);
   ASSERT_NE(-1, fd);
   SPAWN(fork);
   fexecve(fd, (char *const[]){0}, (char *const[]){0});
@@ -202,7 +202,7 @@ TEST(fexecve, ziposELFNoFdLeaks) {
     return;
   if (IsAarch64() && IsQemuUser())
     return;
-  int fd = open("/zip/noleaks.elf", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "noleaks.elf", O_RDONLY);
   ASSERT_NE(-1, fd);
   SPAWN(fork);
   fexecve(fd, (char *const[]){0}, (char *const[]){0});
@@ -213,7 +213,7 @@ TEST(fexecve, ziposELFNoFdLeaks) {
 TEST(fexecve, ziposELFwithZipos) {
   if (!SupportsElf || !SupportsZiposFexecve)
     return;
-  int fd = open("/zip/zipread.elf", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "zipread.elf", O_RDONLY);
   ASSERT_NE(-1, fd);
   SPAWN(fork);
   fexecve(fd, (char *const[]){0}, (char *const[]){0});
@@ -224,7 +224,7 @@ TEST(fexecve, ziposELFwithZipos) {
 TEST(fexecve, ziposAPE) {
   if (!SupportsZiposFexecve)
     return;
-  int fd = open("/zip/life-nozip", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "life-nozip", O_RDONLY);
   ASSERT_NE(-1, fd);
   SPAWN(fork);
   fexecve(fd, (char *const[]){0}, (char *const[]){0});
@@ -235,7 +235,7 @@ TEST(fexecve, ziposAPE) {
 TEST(fexecve, ziposAPEwithZipos) {
   if (!SupportsZiposFexecve)
     return;
-  int fd = open("/zip/zipread", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "zipread", O_RDONLY);
   ASSERT_NE(-1, fd);
   SPAWN(fork);
   fexecve(fd, (char *const[]){0}, (char *const[]){0});
@@ -247,7 +247,7 @@ TEST(fexecve, ziposVforked) {
   if (!__has_vfork()) {
     return;
   }
-  int fd = open("/zip/life-nozip", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "life-nozip", O_RDONLY);
   ASSERT_NE(-1, fd);
   SPAWN(vfork);
   if (!IsTiny()) {
@@ -265,7 +265,7 @@ TEST(fexecve, ziposVforkedElf) {
   if (!SupportsElf || !__has_vfork()) {
     return;
   }
-  int fd = open("/zip/life-nozip.elf", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "life-nozip.elf", O_RDONLY);
   ASSERT_NE(-1, fd);
   SPAWN(vfork);
   if (!IsTiny()) {

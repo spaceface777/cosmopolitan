@@ -68,7 +68,7 @@ void SetUpOnce(void) {
 
 void SetUp(void) {
   // make sure zipos maps executable into memory early
-  ASSERT_SYS(0, 0, stat("/zip/life.elf", &st));
+  ASSERT_SYS(0, 0, stat(TESTLIB_ZIP "life.elf", &st));
 }
 
 TEST(unveil, api_differences) {
@@ -99,7 +99,7 @@ TEST(unveil, rx_readOnlyPreexistingExecutable_worksFine) {
     return;  // TOOD(jart): why pledge violation?
   SPAWN(fork);
   ASSERT_SYS(0, 0, mkdir("folder", 0755));
-  testlib_extract("/zip/life.elf", "folder/life.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", "folder/life.elf", 0755);
   ASSERT_SYS(0, 0, unveil("folder", "rx"));
   ASSERT_SYS(0, 0, unveil(0, 0));
   SPAWN(fork);
@@ -113,7 +113,7 @@ TEST(unveil, rx_readOnlyPreexistingExecutable_worksFine) {
 TEST(unveil, r_noExecutePreexistingExecutable_raisesEacces) {
   SPAWN(fork);
   ASSERT_SYS(0, 0, mkdir("folder", 0755));
-  testlib_extract("/zip/life.elf", "folder/life.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", "folder/life.elf", 0755);
   ASSERT_SYS(0, 0, unveil("folder", "r"));
   ASSERT_SYS(0, 0, unveil(0, 0));
   SPAWN(fork);
@@ -144,7 +144,7 @@ TEST(unveil, rwc_createExecutableFile_isAllowedButCantBeRun) {
   ASSERT_SYS(0, 0, mkdir("folder", 0755));
   ASSERT_SYS(0, 0, unveil("folder", "rwc"));
   ASSERT_SYS(0, 0, unveil(0, 0));
-  testlib_extract("/zip/life.elf", "folder/life.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", "folder/life.elf", 0755);
   SPAWN(fork);
   ASSERT_SYS(0, 0, stat("folder/life.elf", &st));
   ASSERT_SYS(EACCES, -1, execl("folder/life.elf", "folder/life.elf", 0));
@@ -159,7 +159,7 @@ TEST(unveil, rwcx_createExecutableFile_canAlsoBeRun) {
   ASSERT_SYS(0, 0, mkdir("folder", 0755));
   ASSERT_SYS(0, 0, unveil("folder", "rwcx"));
   ASSERT_SYS(0, 0, unveil(0, 0));
-  testlib_extract("/zip/life.elf", "folder/life.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", "folder/life.elf", 0755);
   SPAWN(fork);
   ASSERT_SYS(0, 0, stat("folder/life.elf", &st));
   execl("folder/life.elf", "folder/life.elf", 0);
@@ -197,7 +197,7 @@ TEST(unveil, mostRestrictivePolicy) {
 TEST(unveil, overlappingDirectories_inconsistentBehavior) {
   SPAWN(fork);
   ASSERT_SYS(0, 0, makedirs("f1/f2", 0755));
-  testlib_extract("/zip/life.elf", "f1/f2/life.elf", 0755);
+  testlib_extract(TESTLIB_ZIP "life.elf", "f1/f2/life.elf", 0755);
   ASSERT_SYS(0, 0, unveil("f1", "x"));
   ASSERT_SYS(0, 0, unveil("f1/f2", "r"));
   ASSERT_SYS(0, 0, unveil(0, 0));

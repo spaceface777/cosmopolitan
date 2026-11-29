@@ -323,9 +323,9 @@ void do_in_threads(void func(void)) {
 //       non-cosmo processes.
 BENCH(fork, bench) {
   if (0 && IsWindows()) {
-    testlib_extract("/zip/life-pe.ape", "life", 0755);
+    testlib_extract(TESTLIB_ZIP "life-pe.ape", "life", 0755);
   } else {
-    testlib_extract("/zip/life", "life", 0755);
+    testlib_extract(TESTLIB_ZIP "life", "life", 0755);
   }
 
   vfork_wait_in_serial();

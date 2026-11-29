@@ -74,6 +74,7 @@ LIBC_TESTLIB_A_SRCS_C =						\
 	libc/testlib/hexequals.c				\
 	libc/testlib/incrementfailed.c				\
 	libc/testlib/ischardev.c				\
+	libc/testlib/isapeasset.c				\
 	libc/testlib/isdirectory.c				\
 	libc/testlib/isexecutable.c				\
 	libc/testlib/isregularfile.c				\

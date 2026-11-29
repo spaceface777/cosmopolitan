@@ -25,6 +25,13 @@
 #include "libc/sysv/consts/f.h"
 #include "libc/sysv/consts/o.h"
 
+// the build embeds life.elf under its architecture (see TESTLIB_ZIP)
+#ifdef __x86_64__
+#define TESTLIB_ZIP "/zip/x86_64/"
+#else
+#define TESTLIB_ZIP "/zip/aarch64/"
+#endif
+
 __static_yoink("zipos");
 
 static int CheckFdLeaked(int fd) {
@@ -62,7 +69,7 @@ int main(int argc, char *argv[]) {
       close(3);
     }
   }
-  int fd = open("/zip/life.elf", O_RDONLY);
+  int fd = open(TESTLIB_ZIP "life.elf", O_RDONLY);
   if (fd != -1) {
     uint8_t buf[4] = {0};
     ssize_t readres = read(fd, buf, sizeof(buf));

@@ -71,7 +71,7 @@ o/$(MODE)/test/posix/file_offset_exec_test.dbg:				\
 
 o/$(MODE)/test/posix/file_offset_exec_prog.zip.o: private		\
 		ZIPOBJ_FLAGS +=						\
-			-B
+			-B -P $(ARCH)
 
 o/$(MODE)/test/posix/socket_basic_test.runs				\
 o/$(MODE)/test/posix/msg_nosignal_test.runs				\

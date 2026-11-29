@@ -45,8 +45,8 @@ void SetUpOnce(void) {
 
 TEST(trace, test) {
   unsetenv("MAKEFLAGS");  // avoid testmain.c 254 status
-  testlib_extract("/zip/popen_test", "popen_test", 0755);
-  testlib_extract("/zip/popen_test.dbg", "popen_test.dbg", 0755);
+  testlib_extract(TESTLIB_ZIP "popen_test", "popen_test", 0755);
+  testlib_extract(TESTLIB_ZIP "popen_test.dbg", "popen_test.dbg", 0755);
   if (!fork()) {
     close(1);
     close(2);

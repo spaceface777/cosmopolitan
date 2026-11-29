@@ -415,13 +415,15 @@ static int walk(const char *fpath,      //
                 const struct stat *st,  //
                 int typeflag,           //
                 struct FTW *ftwbuf) {   //
+  if (startswith(fpath, "/zip/") && testlib_isapeasset(fpath + 5))
+    return 0;  // what apelink adds
   appendf(&b, "%-6s %s\n", DescribeFtw(typeflag), fpath);
   return 0;
 }
 
 TEST(dirstream, walk) {
   ASSERT_SYS(0, 0, nftw("/zip", walk, 128, FTW_PHYS | FTW_DEPTH));
-  ASSERT_STREQ("FTW_F  /zip/echo\n"
+  ASSERT_STREQ("FTW_F  /zip/data\n"
                "FTW_F  /zip/libc/testlib/hyperion.txt\n"
                "FTW_F  /zip/libc/testlib/moby.txt\n"
                "FTW_DP /zip/libc/testlib\n"
