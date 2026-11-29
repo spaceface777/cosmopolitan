@@ -20,6 +20,7 @@
 #include "libc/dce.h"
 #include "libc/errno.h"
 #include "libc/limits.h"
+#include "libc/nt/files.h"
 #include "libc/nt/systeminfo.h"
 #include "libc/runtime/runtime.h"
 #include "libc/str/str.h"
@@ -31,17 +32,22 @@ static void __get_tmpdir_impl(char dest[static PATH_MAX]) {
     char buf8[PATH_MAX];
     char16_t buf16[PATH_MAX];
   } U;
+  char16_t long16[PATH_MAX];
 
   // we prefer the POSIX-specified $TMPDIR variable
   if ((s = getenv("TMPDIR")))
     if ((n = strlcpy(dest, s, PATH_MAX)) >= PATH_MAX)
       n = 0;
 
-  // on windows we'll also try %TMP% and %TEMP%
+  // on windows we'll also try %TMP% and %TEMP%, which can have 8.3 names
+  // like C:\Users\RUNNER~1\AppData\Local\Temp: spell them out, as getcwd()
+  // does after fchdir(), so a directory has one name
   if (n <= 0)
     if (IsWindows())
-      if ((n = GetTempPath(PATH_MAX, U.buf16)))
-        n = __mkunixpath(U.buf16, dest);
+      if ((n = GetTempPath(PATH_MAX, U.buf16))) {
+        uint32_t m2 = GetLongPathName(U.buf16, long16, PATH_MAX);
+        n = __mkunixpath(m2 && m2 < PATH_MAX ? long16 : U.buf16, dest);
+      }
 
   // resolve relative tmp dir against current directory
   if (n > 0) {
