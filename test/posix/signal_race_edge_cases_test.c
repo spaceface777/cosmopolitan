@@ -148,8 +148,11 @@ int main() {
   signal_count = 0;
   pid = fork();
   if (pid == 0) {
-    // Child process
-    usleep(10000);       // Give parent time to send signal
+    // Child process: wait for the parent's signal. A busy machine can
+    // run the parent more than 10ms after fork(), so don't wait less
+    // than a second
+    for (int i = 0; !signal_count && i < 1000; i++)
+      usleep(1000);
     exit(signal_count);  // Exit with signal count
   } else if (pid > 0) {
     // Parent process
