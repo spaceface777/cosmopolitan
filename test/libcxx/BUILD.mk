@@ -46,6 +46,7 @@ o/$(MODE)/test/libcxx/%.dbg:				\
 $(TEST_LIBCXX_OBJS): private OVERRIDE_CXXFLAGS += -fexceptions -frtti
 
 o/$(MODE)/test/libcxx/openmp_test.o: private CXXFLAGS += -fopenmp -O3
+o/$(MODE)/test/libcxx/errc17_test.o: private OVERRIDE_CXXFLAGS += -std=gnu++17
 o/$(MODE)/test/libcxx/openmp_test.runs: private QUOTA += -C100
 
 .PHONY: o/$(MODE)/test/libcxx
