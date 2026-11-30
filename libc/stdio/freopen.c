@@ -18,10 +18,12 @@
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include "libc/assert.h"
 #include "libc/calls/calls.h"
+#include "libc/calls/struct/stat.h"
 #include "libc/stdio/internal.h"
 #include "libc/stdio/stdio.h"
 #include "libc/sysv/consts/f.h"
 #include "libc/sysv/consts/o.h"
+#include "libc/sysv/consts/s.h"
 
 /**
  * Overwrites existing stream.
@@ -57,6 +59,20 @@ FILE *freopen(const char *pathname, const char *mode, FILE *stream) {
         // "The error and end-of-file indicators for the stream shall be
         //  cleared." ──Quoth POSIX.1-2024
         stream->state = 0;
+        // buffer it for the new file, as fopen() and the standard streams
+        // would: a stream that started on a terminal or /dev/null mustn't
+        // stay unbuffered for a file. stderr, which has no buffer, stays
+        // unbuffered.
+        if (stream->buf) {
+          struct stat st;
+          if ((flags & O_ACCMODE) != O_RDONLY && __stdio_interactive(fd2))
+            stream->bufmode = _IOLBF;
+          else if ((flags & O_ACCMODE) == O_RDONLY && !fstat(fd2, &st) &&
+                   S_ISCHR(st.st_mode))
+            stream->bufmode = _IONBF;
+          else
+            stream->bufmode = _IOFBF;
+        }
         res = stream;
       } else {
         res = NULL;

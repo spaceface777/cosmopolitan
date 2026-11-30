@@ -77,3 +77,18 @@ TEST(__stdio_stdbuf, lineBuffersUnbufferedStream) {
   ASSERT_NE(NULL, stderr->buf);
   EXITS(0);
 }
+TEST(freopen, fromCharacterDeviceToFile_buffersFully) {
+  // coreutils' uniq FILE reopens stdin onto FILE: stdin started on
+  // /dev/null (unbuffered) and must read the file in blocks
+  SPAWN(fork);
+  ASSERT_NE(NULL, freopen("/dev/null", "r", stdin));
+  ASSERT_EQ(_IONBF, stdin->bufmode);
+  FILE *f = fopen("x", "w");
+  fputs("a\nb\n", f);
+  fclose(f);
+  ASSERT_NE(NULL, freopen("x", "r", stdin));
+  ASSERT_EQ(_IOFBF, stdin->bufmode);
+  char line[8];
+  ASSERT_STREQ("a\n", fgets(line, sizeof(line), stdin));
+  EXITS(0);
+}
