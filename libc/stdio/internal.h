@@ -47,6 +47,8 @@ void __stdio_unref(FILE *);
 void __stdio_unref_unlocked(FILE *);
 bool __stdio_isok(FILE *);
 FILE *__stdio_alloc(void);
+bool __stdio_interactive(int);
+void __stdio_stdbuf(FILE *, const char *);
 
 /* use these in stdio wrapper functions that are cancelation points */
 #define FLOCKFILE(f)                                     \
