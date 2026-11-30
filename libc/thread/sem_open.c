@@ -76,30 +76,78 @@ static void sem_open_init(void) {
   cosmo_once(&g_semaphores.once, sem_open_setup);
 }
 
+// Maps a named semaphore's file. Only the process that created the file
+// initializes it, and it stores the magic number last: whoever opens an
+// existing file waits for that, so that it never sees a half-made one, nor
+// overwrites a live one's value.
+static sem_t *sem_open_map(int fd, bool created, unsigned value) {
+  sem_t *sem;
+  struct stat st;
+  for (int i = 0;; ++i) {
+    npassert(!fstat(fd, &st));
+    if (st.st_size >= 4096)
+      break;
+    if (created) {
+      if (ftruncate(fd, 4096) == -1)
+        return SEM_FAILED;
+    } else if (i == 1000) {
+      einval();  // its creator never finished (about a second)
+      return SEM_FAILED;
+    } else {
+      usleep(1000);
+    }
+  }
+  sem = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  if (sem == MAP_FAILED)
+    return SEM_FAILED;
+  if (created) {
+    atomic_store_explicit(&sem->sem_value, value, memory_order_relaxed);
+    sem->sem_dev = st.st_dev;
+    sem->sem_ino = st.st_ino;
+    sem->sem_pshared = true;
+    __atomic_store_n(&sem->sem_magic, SEM_MAGIC_NAMED, __ATOMIC_RELEASE);
+  } else {
+    for (int i = 0;
+         __atomic_load_n(&sem->sem_magic, __ATOMIC_ACQUIRE) != SEM_MAGIC_NAMED;
+         ++i) {
+      if (i == 1000) {
+        munmap(sem, 4096);
+        einval();
+        return SEM_FAILED;
+      }
+      usleep(1000);
+    }
+  }
+  return sem;
+}
+
 static sem_t *sem_open_impl(const char *path, int oflag, unsigned mode,
                             unsigned value) {
   int fd;
   sem_t *sem;
-  struct stat st;
-  oflag |= O_RDWR | O_CLOEXEC;
-  if ((fd = openat(AT_FDCWD, path, oflag, mode)) == -1) {
-    return SEM_FAILED;
+  bool created;
+  for (;;) {
+    // one that exists already, which O_CREAT alone doesn't change
+    if (!(oflag & O_EXCL) || !(oflag & O_CREAT)) {
+      if ((fd = openat(AT_FDCWD, path, O_RDWR | O_CLOEXEC)) != -1) {
+        created = false;
+        break;
+      }
+      if (errno != ENOENT || !(oflag & O_CREAT))
+        return SEM_FAILED;
+    }
+    // a new one, unless another process makes it first
+    if ((fd = openat(AT_FDCWD, path, O_RDWR | O_CLOEXEC | O_CREAT | O_EXCL,
+                     mode)) != -1) {
+      created = true;
+      break;
+    }
+    if (errno != EEXIST || (oflag & O_EXCL))
+      return SEM_FAILED;
   }
-  npassert(!fstat(fd, &st));
-  if (st.st_size < 4096 && ftruncate(fd, 4096) == -1) {
-    npassert(!close(fd));
-    return SEM_FAILED;
-  }
-  sem = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  if (sem != MAP_FAILED) {
-    atomic_store_explicit(&sem->sem_value, value, memory_order_relaxed);
-    sem->sem_magic = SEM_MAGIC_NAMED;
-    sem->sem_dev = st.st_dev;
-    sem->sem_ino = st.st_ino;
-    sem->sem_pshared = true;
-  } else {
-    sem = SEM_FAILED;
-  }
+  sem = sem_open_map(fd, created, value);
+  if (sem == SEM_FAILED && created)
+    unlink(path);
   npassert(!close(fd));
   return sem;
 }
@@ -178,10 +226,12 @@ sem_t *sem_open(const char *name, int oflag, ...) {
   char path[78];
   struct Semaphore *s;
   unsigned mode = 0, value = 0;
-  va_start(va, oflag);
-  mode = va_arg(va, unsigned);
-  value = va_arg(va, unsigned);
-  va_end(va);
+  if (oflag & O_CREAT) {  // the arguments are there only with O_CREAT
+    va_start(va, oflag);
+    mode = va_arg(va, unsigned);
+    value = va_arg(va, unsigned);
+    va_end(va);
+  }
   if (oflag & ~(O_CREAT | O_EXCL)) {
     einval();
     return SEM_FAILED;
