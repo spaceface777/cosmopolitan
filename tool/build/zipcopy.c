@@ -34,6 +34,7 @@
 #include "libc/sysv/consts/prot.h"
 #include "libc/zip.h"
 #include "third_party/getopt/getopt.internal.h"
+#include "tool/build/lib/zipfinish.h"
 
 static int infd;
 static int outfd;
@@ -42,6 +43,7 @@ static ssize_t outsize;
 static const char *prog;
 static const char *inpath;
 static const char *outpath;
+static bool finish;
 static unsigned char *inmap;
 
 [[noreturn]] static void Die(const char *path, const char *reason) {
@@ -67,6 +69,8 @@ SYNOPSIS\n\
 \n\
   ",
             prog, " [FLAGS] SRC DST\n\
+  ",
+            prog, " -f PROGRAM\n\
 \n\
 DESCRIPTION\n\
 \n\
@@ -83,9 +87,16 @@ DESCRIPTION\n\
 FLAGS\n\
 \n\
   -h            show this help\n\
+  -f            finish the zip assets that a program was linked\n\
+                with (zipobj), in place: their central directory\n\
+                gets file offsets, and the program a central\n\
+                directory and end record at its end, where zip\n\
+                readers and its own zip file system look. Run it\n\
+                once after linking, before copying them.\n\
 \n\
 EXAMPLE\n\
 \n\
+  zipcopy -f foo.dbg\n\
   objcopy -SO binary foo.dbg foo\n\
   zipcopy foo.dbg foo\n\
 \n\
@@ -101,19 +112,22 @@ EXAMPLE\n\
 
 static void GetOpts(int argc, char *argv[]) {
   int opt;
-  while ((opt = getopt(argc, argv, "h")) != -1) {
+  while ((opt = getopt(argc, argv, "hf")) != -1) {
     switch (opt) {
+      case 'f':
+        finish = true;
+        break;
       case 'h':
         PrintUsage(1, 0);
       default:
         PrintUsage(2, 1);
     }
   }
-  if (optind + 2 != argc) {
+  if (optind + (finish ? 1 : 2) != argc) {
     PrintUsage(2, 1);
   }
   inpath = argv[optind + 0];
-  outpath = argv[optind + 1];
+  outpath = finish ? 0 : argv[optind + 1];
 }
 
 // makes the destination, if it's a pe image, as long as its section
@@ -268,7 +282,7 @@ int main(int argc, char *argv[]) {
   if (!prog)
     prog = "apelink";
   GetOpts(argc, argv);
-  if ((infd = open(inpath, O_RDONLY)) == -1) {
+  if ((infd = open(inpath, finish ? O_RDWR : O_RDONLY)) == -1) {
     SysDie(inpath, "open");
   }
   if ((insize = lseek(infd, 0, SEEK_END)) == -1) {
@@ -281,8 +295,12 @@ int main(int argc, char *argv[]) {
       MAP_FAILED) {
     SysDie(inpath, "mmap");
   }
-  PadPeImage();
-  CopyZip();
+  if (finish) {
+    FinishZip(inpath, infd, inmap, insize);
+  } else {
+    PadPeImage();
+    CopyZip();
+  }
   if (munmap(inmap, insize)) {
     SysDie(inpath, "munmap");
   }
