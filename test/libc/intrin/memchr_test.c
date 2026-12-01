@@ -14,7 +14,7 @@
 const char *memchr_golden(const char *s, unsigned char c, size_t n) {
   size_t i;
   for (i = 0; i < n; ++i)
-    if (s[i] == c)
+    if ((unsigned char)s[i] == c)
       return s + i;
   return 0;
 }
@@ -40,6 +40,36 @@ void test() {
       }
     }
   }
+  munmap(map, pagesz * 2);
+}
+
+// every alignment, length (up to 4 of the AVX2 loop's 128 bytes, and some)
+// and match position, with the data ending at a page that can't be read, a
+// match just before the data, and the byte to find given with its high bits
+void exhaustive_test(void) {
+  int pagesz = sysconf(_SC_PAGESIZE);
+  char *map = (char *)mmap(0, pagesz * 2, PROT_READ | PROT_WRITE,
+                           MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+  npassert(map != MAP_FAILED);
+  npassert(!mprotect(map + pagesz, pagesz, PROT_NONE));
+  memset(map, 7, pagesz);
+  for (int len = 0; len <= 600; ++len)
+    for (int off = 0; off < 64; ++off) {
+      char *hay = map + pagesz - len - off;
+      hay[-1] = (char)200;
+      for (int pos = -1; pos < len; ++pos) {
+        if (pos >= 0)
+          hay[pos] = (char)200;
+        if (memchr(hay, 200 + 256, len) != memchr_golden(hay, 200, len)) {
+          kprintf("memchr(len=%d, off=%d, pos=%d) returned wrong result\n",
+                  len, off, pos);
+          exit(1);
+        }
+        if (pos >= 0)
+          hay[pos] = 7;
+      }
+      hay[-1] = 7;
+    }
   munmap(map, pagesz * 2);
 }
 
@@ -102,6 +132,7 @@ void overflow_test(void) {
 
 int main() {
   test();
+  exhaustive_test();
   whoa_test();
   overflow_test();
   bench(memchr_single_char_search_16k);
