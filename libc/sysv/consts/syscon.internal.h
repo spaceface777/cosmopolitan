@@ -34,6 +34,7 @@
 
 #if SupportsLinux() || SupportsMetal()
 	.section .sort.rodata.syscon.linux.2.\group\().\name,"a",@progbits
+syscon.linux.\name:
 #ifdef __aarch64__
 	.uleb128	\linux_aarch64
 #else
@@ -44,6 +45,7 @@
 
 #if SupportsXnu()
 	.section .sort.rodata.syscon.xnu.2.\group\().\name,"a",@progbits
+syscon.xnu.\name:
 #ifdef __aarch64__
 	.uleb128	\xnu_aarch64
 #else
@@ -54,24 +56,28 @@
 
 #if SupportsFreebsd()
 	.section .sort.rodata.syscon.freebsd.2.\group\().\name,"a",@progbits
+syscon.freebsd.\name:
 	.uleb128	\freebsd
 	.previous
 #endif
 
 #if SupportsOpenbsd()
 	.section .sort.rodata.syscon.openbsd.2.\group\().\name,"a",@progbits
+syscon.openbsd.\name:
 	.uleb128	\openbsd
 	.previous
 #endif
 
 #if SupportsNetbsd()
 	.section .sort.rodata.syscon.netbsd.2.\group\().\name,"a",@progbits
+syscon.netbsd.\name:
 	.uleb128	\netbsd
 	.previous
 #endif
 
 #if SupportsWindows()
 	.section .sort.rodata.syscon.windows.2.\group\().\name,"a",@progbits
+syscon.windows.\name:
 	.uleb128	\windows
 	.previous
 #endif
