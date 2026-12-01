@@ -29,6 +29,14 @@
 #define NULL 0
 #endif
 
+/* wchar_t holds ISO 10646 (Unicode) code points, UTF-32, on every system
+   (Windows' UTF-16 is char16_t), as glibc's <stdc-predef.h> declares:
+   libedit refuses to build without this, and gnulib takes it to mean that
+   a wchar_t is a code point. */
+#ifndef __STDC_ISO_10646__
+#define __STDC_ISO_10646__ 201706L
+#endif
+
 #ifndef __cplusplus
 #if defined(__GNUC__) && !defined(__llvm__)
 #pragma GCC push_options
