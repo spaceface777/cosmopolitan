@@ -723,6 +723,20 @@ dontinline static bool foreign_compile(char exe[hasatleast PATH_MAX]) {
   return true;
 }
 
+// copies the stack arguments that foreign_tramp() passes on: 256 bytes
+// above its caller, or fewer if the caller's thread stack ends sooner
+dontinstrument void __foreign_copyargs(char *dst, const char *src) {
+  size_t n = 256;
+  struct PosixThread *pt = (struct PosixThread *)__get_tls()->tib_pthread;
+  if (pt && pt->pt_attr.__stackaddr) {
+    const char *top =
+        (const char *)pt->pt_attr.__stackaddr + pt->pt_attr.__stacksize;
+    if (src < top && top - src < n)
+      n = top - src;
+  }
+  memcpy(dst, src, n);
+}
+
 // the following code lets cosmo code be called by threads the system
 // libc creates (e.g. callbacks passed to a dlopen()'d library) without
 // trusting the tls register, which the system libc now owns. we store
