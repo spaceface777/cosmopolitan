@@ -81,8 +81,15 @@
 #define UINTPTR_MIN    0ull
 #define UINTMAX_MIN    ((uintmax_t)0)
 
-#define MB_CUR_MAX 4
+/* the most bytes of a character in the current locale: 1 in the C and POSIX
+   locales, whose characters are bytes, and 4 in a UTF-8 locale */
+#define MB_CUR_MAX __ctype_get_mb_cur_max()
 #define MB_LEN_MAX 4
+#if !(__ASSEMBLER__ + __LINKER__ + 0)
+COSMOPOLITAN_C_START_
+__SIZE_TYPE__ __ctype_get_mb_cur_max(void) libcesque;
+COSMOPOLITAN_C_END_
+#endif
 
 #ifdef _COSMO_SOURCE
 #if __GNUC__ * 100 + __GNUC_MINOR__ >= 406 || defined(__llvm__)
