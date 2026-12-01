@@ -121,7 +121,8 @@
 	decentralized content
 	...
 	*/.section ".idata.ro.ilt.\name\().3","aG",@progbits,"\name",comdat
-	.quad	0
+"idata.ilt.\name\().end":	// a symbol keeps lld's ICF from folding the
+	.quad	0		// dlls' identical terminators into one
   .previous
   .section ".idata.ro.hnt.\name\().1","aG",@progbits,"\name",comdat
 	.balign	__SIZEOF_POINTER__
