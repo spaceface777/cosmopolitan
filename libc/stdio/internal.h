@@ -13,6 +13,10 @@
 COSMOPOLITAN_C_START_
 
 struct FILE {
+  /* first: stdio.h's struct __stdio_head, which getc_unlocked() reads */
+  char *buf;
+  size_t beg;
+  size_t end;
   char bufmode;  /* _IOFBF, _IOLBF, or _IONBF */
   char freethis; /* fclose() should free(this) */
   char freebuf;  /* fclose() should free(this->buf) */
@@ -23,15 +27,19 @@ struct FILE {
   int pid;
   atomic_int refs;
   size_t size;
-  size_t beg;
-  size_t end;
-  char *buf;
   char **memstream_bufp;
   pthread_mutex_t lock;
   struct Dll elem;
   char *getln;
   size_t *memstream_sizep;
 };
+
+#if defined(__OPTIMIZE__) && (defined(__GNUC__) || defined(__llvm__)) && \
+    !defined(__chibicc__)
+static_assert(offsetof(struct FILE, buf) == offsetof(struct __stdio_head, __buf), "");
+static_assert(offsetof(struct FILE, beg) == offsetof(struct __stdio_head, __beg), "");
+static_assert(offsetof(struct FILE, end) == offsetof(struct __stdio_head, __end), "");
+#endif
 
 struct Stdio {
   pthread_mutex_t lock; /* Subordinate to FILE::lock */
