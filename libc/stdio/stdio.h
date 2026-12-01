@@ -170,5 +170,23 @@ ssize_t getdelim_unlocked(char **, size_t *, int, FILE *) paramsnonnull() __read
 int fprintf_unlocked(FILE *, const char *, ...) printfesque(2) libcesque __read_write(1) __read_only(2);
 int vfprintf_unlocked(FILE *, const char *, va_list) paramsnonnull() libcesque __read_write(1) __read_only(2);
 
+#if defined(__OPTIMIZE__) && (defined(__GNUC__) || defined(__llvm__)) && \
+    !defined(__chibicc__)
+/* getc_unlocked() inline, as other C libraries have it: a byte from the
+   buffer, else the call that fills it. struct __stdio_head is the start of
+   struct FILE (libc/stdio/internal.h); it may alias the FILE. */
+struct __attribute__((__may_alias__)) __stdio_head {
+  char *__buf;
+  __SIZE_TYPE__ __beg;
+  __SIZE_TYPE__ __end;
+};
+__funline int getc_unlocked(FILE *__f) {
+  struct __stdio_head *__h = (struct __stdio_head *)__f;
+  if (__h->__beg < __h->__end)
+    return (unsigned char)__h->__buf[__h->__beg++];
+  return fgetc_unlocked(__f);
+}
+#endif
+
 COSMOPOLITAN_C_END_
 #endif /* COSMOPOLITAN_LIBC_STDIO_H_ */
