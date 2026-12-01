@@ -1381,6 +1381,9 @@ static char *GenerateElf(char *p, struct Input *in) {
   e->e_machine = in->elf->e_machine;
   e->e_version = 1;
   e->e_entry = in->elf->e_entry;
+  // a program that knows its own path, whose argv[0] the loaders leave
+  // as given, as ape.S's ELF header says too
+  e->e_flags = EF_APE_MODERN;
   e->e_ehsize = sizeof(Elf64_Ehdr);
   e->e_phentsize = sizeof(Elf64_Phdr);
   in->printf_phoff = (char *)&e->e_phoff;
@@ -2374,7 +2377,7 @@ int main(int argc, char *argv[]) {
       in->printf_phoff = p;
       p = stpcpy(p, "\\000\\000\\000\\000\\0\\0\\0\\0");
       p = stpcpy(p, "\\0\\0\\0\\0\\0\\0\\0\\0"  // 28: e_shoff
-                    "\\0\\0\\0\\0"              // 30: e_flags
+                    "\\165\\312\\1\\1"          // 30: e_flags (EF_APE_MODERN)
                     "\\100\\0"                  // 34: e_ehsize
                     "\\70\\0");                 // 36: e_phentsize
       in->printf_phnum = p;
