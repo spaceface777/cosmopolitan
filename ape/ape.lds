@@ -355,6 +355,15 @@ SECTIONS {
 
   } :Rom
 
+/* the IRELATIVE relocations of a static link, which _init_irelative */
+/* applies: each ifunc's PLT slot, set to what its resolver returns */
+  .rela.dyn : {
+    PROVIDE_HIDDEN(__rela_iplt_start = .);
+    *(.rela.iplt)
+    *(.rela.dyn)
+    PROVIDE_HIDDEN(__rela_iplt_end = .);
+  } :Rom
+
 /* initialization image for thread-local storage, this is copied */
 /* out to actual TLS areas at runtime, so just make it read-only */
   .tdata . : {
@@ -563,7 +572,6 @@ SECTIONS {
     *(__patchable_function_entries)
     *(.note.gnu.property)
     *(__mcount_loc)
-    *(.rela.dyn)
     *(.discard)
     *(.yoink)
   }

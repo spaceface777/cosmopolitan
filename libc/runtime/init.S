@@ -84,6 +84,10 @@ _init_check_rdi_rsi:
 
 #ifdef __x86_64__
 
+//	the ifuncs of __target_clones__, whose PLT slots the linker leaves
+//	to the program to fill, as a static glibc program's startup does
+	.yoink	_init_irelative
+
 //	Decentralized section for packed data structures & initializers.
 //
 //	@see	.initro (libc/macros.h)
