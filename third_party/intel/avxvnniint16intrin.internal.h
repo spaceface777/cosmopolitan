@@ -1,4 +1,5 @@
 #if defined(__x86_64__) && !(__ASSEMBLER__ + __LINKER__ + 0)
+#pragma GCC system_header
 #if !defined _IMMINTRIN_H_INCLUDED
 #error "Never use <avxvnniint16intrin.h> directly; include <immintrin.h> instead."
 #endif

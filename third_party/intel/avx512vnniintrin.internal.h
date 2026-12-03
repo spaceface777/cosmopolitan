@@ -1,12 +1,13 @@
 #if defined(__x86_64__) && !(__ASSEMBLER__ + __LINKER__ + 0)
+#pragma GCC system_header
 #ifndef _IMMINTRIN_H_INCLUDED
 #error "Never use <avx512vnniintrin.h> directly; include <immintrin.h> instead."
 #endif
 #ifndef __AVX512VNNIINTRIN_H_INCLUDED
 #define __AVX512VNNIINTRIN_H_INCLUDED
-#if !defined(__AVX512VNNI__) || !defined (__EVEX512__)
+#if !defined(__AVX512VNNI__)
 #pragma GCC push_options
-#pragma GCC target("avx512vnni,evex512")
+#pragma GCC target("avx512vnni")
 #define __DISABLE_AVX512VNNI__
 #endif
 extern __inline __m512i

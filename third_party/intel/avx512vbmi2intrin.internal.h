@@ -1,12 +1,13 @@
 #if defined(__x86_64__) && !(__ASSEMBLER__ + __LINKER__ + 0)
+#pragma GCC system_header
 #ifndef _IMMINTRIN_H_INCLUDED
 #error "Never use <avx512vbmi2intrin.h> directly; include <immintrin.h> instead."
 #endif
 #ifndef __AVX512VBMI2INTRIN_H_INCLUDED
 #define __AVX512VBMI2INTRIN_H_INCLUDED
-#if !defined(__AVX512VBMI2__) || !defined (__EVEX512__)
+#if !defined(__AVX512VBMI2__)
 #pragma GCC push_options
-#pragma GCC target("avx512vbmi2,evex512")
+#pragma GCC target("avx512vbmi2")
 #define __DISABLE_AVX512VBMI2__
 #endif
 #ifdef __OPTIMIZE__

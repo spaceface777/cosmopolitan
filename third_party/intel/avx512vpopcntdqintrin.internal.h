@@ -1,12 +1,13 @@
 #if defined(__x86_64__) && !(__ASSEMBLER__ + __LINKER__ + 0)
+#pragma GCC system_header
 #if !defined _IMMINTRIN_H_INCLUDED
 # error "Never use <avx512vpopcntdqintrin.h> directly; include <x86intrin.h> instead."
 #endif
 #ifndef _AVX512VPOPCNTDQINTRIN_H_INCLUDED
 #define _AVX512VPOPCNTDQINTRIN_H_INCLUDED
-#if !defined (__AVX512VPOPCNTDQ__) || !defined (__EVEX512__)
+#if !defined (__AVX512VPOPCNTDQ__)
 #pragma GCC push_options
-#pragma GCC target("avx512vpopcntdq,evex512")
+#pragma GCC target("avx512vpopcntdq")
 #define __DISABLE_AVX512VPOPCNTDQ__
 #endif
 extern __inline __m512i

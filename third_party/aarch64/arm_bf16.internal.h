@@ -1,4 +1,5 @@
 #if defined(__aarch64__) && !(__ASSEMBLER__ + __LINKER__ + 0)
+#pragma GCC system_header
 #ifndef _AARCH64_BF16_H_
 #define _AARCH64_BF16_H_
 typedef __bf16 bfloat16_t;

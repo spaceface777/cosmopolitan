@@ -1,4 +1,5 @@
 #if defined(__x86_64__) && !(__ASSEMBLER__ + __LINKER__ + 0)
+#pragma GCC system_header
 #ifndef _IMMINTRIN_H_INCLUDED
 #error "Never use <avx512cdintrin.h> directly; include <immintrin.h> instead."
 #endif
@@ -6,7 +7,7 @@
 #define _AVX512CDINTRIN_H_INCLUDED
 #ifndef __AVX512CD__
 #pragma GCC push_options
-#pragma GCC target("avx512cd,evex512")
+#pragma GCC target("avx512cd")
 #define __DISABLE_AVX512CD__
 #endif
 typedef long long __v8di __attribute__ ((__vector_size__ (64)));

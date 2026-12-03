@@ -1,4 +1,5 @@
 #if defined(__x86_64__) && !(__ASSEMBLER__ + __LINKER__ + 0)
+#pragma GCC system_header
 #ifndef _MMINTRIN_H_INCLUDED
 #define _MMINTRIN_H_INCLUDED
 #if defined __x86_64__ && !defined __SSE__ || !defined __MMX__
