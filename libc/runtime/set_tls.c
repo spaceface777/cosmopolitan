@@ -22,6 +22,7 @@
 #include "libc/dce.h"
 #include "libc/nexgen32e/msr.internal.h"
 #include "libc/nt/thread.h"
+#include "libc/runtime/syslib.internal.h"
 #include "libc/sysv/consts/arch.h"
 #include "libc/thread/tls.h"
 
@@ -29,6 +30,20 @@
 #define AMD64_SET_GSBASE 131
 
 int sys_set_tls(uintptr_t, void *);
+
+#ifdef __aarch64__
+// a key of libSystem's thread specific data, for our tib on xnu. its
+// keys for programs start at 256, so __tls_index 0 means none yet
+static dontinstrument textstartup unsigned __xnu_tls_key(void) {
+  unsigned long key;
+  int (*create)(unsigned long *, void (*)(void *));
+  create = __syslib->__dlsym((void *)-2 /* RTLD_DEFAULT */,
+                             "pthread_key_create");
+  if (!create || create(&key, 0) || !key || key > 0xffffffff)
+    notpossible;
+  return key;
+}
+#endif
 
 // we can't allow --ftrace here because cosmo_dlopen() calls this
 // function to fix the tls register, and ftrace needs it unbroken
@@ -60,10 +75,22 @@ dontinstrument textstartup void __set_tls(struct CosmoTib *tib) {
                    "d"((uint32_t)(val >> 32)));
   }
 #elif defined(__aarch64__)
-  // windows code finds the tib through its tls slot too, e.g. in
-  // exception handlers, which can't trust x28
-  if (IsWindows())
+  // keep the system's thread pointer in step with x28: __cosmo_tp_xN()
+  // read it there (libc/sysv/tlsasm.S). windows code finds the tib in
+  // its tls slot too, e.g. in exception handlers, which can't trust x28
+  if (IsWindows()) {
     __set_tls_win32(tib);
+  } else if (IsXnu()) {
+    // xnu overwrites tpidr_el0 on context switches, so we take a slot
+    // of libSystem's thread specific data, which tpidrro_el0 holds
+    if (!__tls_index)
+      __tls_index = __xnu_tls_key();
+    __set_tls_xnu(tib);
+  } else if (IsLinux() || IsFreebsd()) {
+    // both kernels keep tpidr_el0 per thread, even if we set it here.
+    // NB: openbsd would need __set_tcb(), and netbsd _lwp_setprivate()
+    asm volatile("msr\ttpidr_el0,%0" : : "r"(__adj_tls(tib)));
+  }
   register long x28 asm("x28") = (long)__adj_tls(tib);
   asm volatile("" : "+r"(x28));
 #else

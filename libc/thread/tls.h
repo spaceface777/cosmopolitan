@@ -57,6 +57,8 @@ struct CosmoTib {
   char tib_rseq[32];
 } __attribute__((__aligned__(64)));
 
+/* our slot in the system's per-thread array of pointers: the TEB's
+   TlsSlots on Windows, and on aarch64 also libSystem's TSD on XNU */
 extern unsigned __tls_index;
 
 char *_mktls(struct CosmoTib **) libcesque;
@@ -138,6 +140,16 @@ forceinline void __set_tls_win32(void *tls) {
                    : "memory");
 #endif
 }
+
+#ifdef __aarch64__
+/* stores the tib in tsd[__tls_index] of libSystem's thread, where
+   __cosmo_tp_xN() find it on XNU, which doesn't keep our tpidr_el0 */
+forceinline void __set_tls_xnu(void *tib) {
+  void **tsd;
+  __asm__ volatile("mrs\t%0,tpidrro_el0" : "=r"(tsd));
+  tsd[__tls_index] = tib;
+}
+#endif
 
 #ifdef __x86_64__
 #define __adj_tls(tib) (tib)

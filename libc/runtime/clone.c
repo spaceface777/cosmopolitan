@@ -499,6 +499,7 @@ dontinstrument static void *SiliconThreadMain(void *arg) {
   struct CloneArgs *wt = arg;
   atomic_int *ctid = wt->ctid;
   int tid = atomic_load_explicit(ctid, memory_order_relaxed);
+  __set_tls_xnu((struct CosmoTib *)wt->tls - 1);  // see __set_tls()
   asm volatile("mov\tx28,%0" : /* no outputs */ : "r"(wt->tls));
   __stack_call(wt->arg, tid, 0, 0, wt->func, wt->sp);
   atomic_store_explicit(ctid, 0, memory_order_release);

@@ -18,6 +18,7 @@
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include "libc/dce.h"
 #include "libc/macros.h"
+#ifdef __x86_64__
 
 //	define __get_tls() impl for each kind of assembly opcode
 //	that -mno-tls-direct-seg-refs can generate. you must use
@@ -92,3 +93,57 @@
 	define_tls_adder __add_tls_r13 r13 rax eax
 	define_tls_adder __add_tls_r14 r14 rax eax
 	define_tls_adder __add_tls_r15 r15 rax eax
+
+#elif defined(__aarch64__)
+
+//	Return the thread pointer in register xN: what __get_tls() + 1
+//	is. The compiler calls these where it needs the thread pointer,
+//	e.g. for _Thread_local variables, since no one system register
+//	holds it on every OS: XNU overwrites tpidr_el0 and zeroes x18.
+//
+//	The callers rely on the contract: only xN, x16, x17 and x30 are
+//	changed; the flags, the stack and every other register are not.
+//
+//	- Linux, FreeBSD: tpidr_el0 (clone's CLONE_SETTLS or __set_tls)
+//	- XNU: tsd[__tls_index] of libSystem's thread (at tpidrro_el0)
+//	- Windows: TlsSlots[__tls_index] of the TEB (at x18 + 0x1480)
+//
+//	The two slots hold the tib itself, as on x86-64 (__get_tls_win32).
+
+	.macro	define_tp_getter reg:req
+	.section .privileged.__cosmo_tp_\reg,"ax",@progbits
+	.balign	16
+__cosmo_tp_\reg:
+	adrp	x16,__hostos
+	ldr	w16,[x16,#:lo12:__hostos]
+	and	w16,w16,#_HOSTWINDOWS|_HOSTXNU
+	cbnz	w16,1f
+	mrs	\reg,tpidr_el0
+	ret
+1:	adrp	x17,__tls_index
+	ldr	w17,[x17,#:lo12:__tls_index]
+	tbnz	w16,#2,2f			// _HOSTWINDOWS
+	mrs	x16,tpidrro_el0
+	ldr	\reg,[x16,x17,lsl #3]
+	add	\reg,\reg,#1024		// sizeof(struct CosmoTib)
+	ret
+2:	add	x16,x18,#0x1000
+	add	x16,x16,#0x480
+	ldr	\reg,[x16,x17,lsl #3]
+	add	\reg,\reg,#1024		// sizeof(struct CosmoTib)
+	ret
+	.endfn	__cosmo_tp_\reg,globl
+	.endm
+
+	.if	_HOSTWINDOWS != 1 << 2
+	.error	"tbnz above tests the wrong bit"
+	.endif
+
+	.irp	reg,x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15
+	define_tp_getter \reg
+	.endr
+	.irp	reg,x19,x20,x21,x22,x23,x24,x25,x26,x27,x28,x29
+	define_tp_getter \reg
+	.endr
+
+#endif /* __aarch64__ */

@@ -254,21 +254,40 @@ static void CheckPrivilegedCrossReferences(void) {
   }
 }
 
+// Whether byte `off` of section `i` is in a __cosmo_tp_xN() function
+// (libc/sysv/tlsasm.S), which reads the system's thread pointer itself.
+static bool IsInTpGetter(int i, Elf64_Shdr *shdr, Elf64_Addr off) {
+  const char *name;
+  Elf64_Addr beg;
+  for (Elf64_Xword j = 0; j < symcount; ++j) {
+    if (syms[j].st_shndx != i ||
+        ELF64_ST_TYPE(syms[j].st_info) != STT_FUNC ||
+        !(name = GetElfString(elf, esize, symstrs, syms[j].st_name)) ||
+        strncmp(name, "__cosmo_tp_x", 12))
+      continue;
+    beg = syms[j].st_value - (elf->e_type == ET_REL ? 0 : shdr->sh_addr);
+    if (beg <= off && off < beg + syms[j].st_size)
+      return true;
+  }
+  return false;
+}
+
 // Modify ARM64 code to use x28 for TLS rather than tpidr_el0.
 static void RewriteTlsCodeArm64(void) {
   int i;
   Elf64_Shdr *shdr;
-  uint32_t *p, *pe;
+  uint32_t *b, *p, *pe;
   for (i = 0; i < elf->e_shnum; ++i) {
     if (!(shdr = GetElfSectionHeaderAddress(elf, esize, i)))
       Die("elf header overflow #1");
     if (shdr->sh_type == SHT_PROGBITS &&  //
         (shdr->sh_flags & SHF_ALLOC) &&   //
         (shdr->sh_flags & SHF_EXECINSTR)) {
-      if (!(p = GetElfSectionAddress(elf, esize, shdr)))
+      if (!(b = p = GetElfSectionAddress(elf, esize, shdr)))
         Die("elf header overflow #2");
       for (pe = p + shdr->sh_size / 4; p <= pe; ++p)
-        if ((*p & -32) == MRS_TPIDR_EL0)
+        if ((*p & -32) == MRS_TPIDR_EL0 &&
+            !IsInTpGetter(i, shdr, (char *)p - (char *)b))
           *p = MOV_REG(*p & 31, COSMO_TLS_REG);
     }
   }
