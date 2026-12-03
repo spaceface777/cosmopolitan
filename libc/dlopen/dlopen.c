@@ -574,6 +574,11 @@ static void *foreign_thunk_sysv(void *func) {
 }
 
 static void *foreign_thunk_nt(void *func) {
+#ifdef __aarch64__
+  // windows on arm64 calls functions the way we do (x18 is the teb in
+  // both), so there's no calling convention to translate
+  return func;
+#endif
   uint8_t *code;
   if (!(code = foreign_alloc(27)))
     return 0;
