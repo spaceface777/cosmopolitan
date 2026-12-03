@@ -54,7 +54,7 @@ extern const char kHostChars[256];  // -_0-9A-Za-z
  */
 bool32 IsAcceptableHost(const char *s, size_t n) {
   size_t i;
-  int c, b, j;
+  int c, j;
   if (n == -1)
     n = s ? strlen(s) : 0;
   if (!n)
@@ -62,16 +62,14 @@ bool32 IsAcceptableHost(const char *s, size_t n) {
   if (n > DNS_NAME_MAX) {
     return false;
   }
-  for (b = j = i = 0; i < n; ++i) {
+  for (j = i = 0; i < n; ++i) {
     c = s[i] & 255;
     if (isdigit(c)) {
-      b *= 10;
-      b += c - '0';
+      // a digit of a dotted ipv4 address
     } else if (c == '.') {
       if (!i || s[i - 1] == '.') {
         return false;
       }
-      b = 0;
       ++j;
     } else {
       for (;;) {

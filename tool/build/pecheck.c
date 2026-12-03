@@ -279,7 +279,7 @@ static void CheckPe(const char *path, char *map, size_t size) {
     if (idt->ImportLookupTable >= exe->size)
       Die(exe->path, "Import Directory Table VirtualAddress/Size RVA resolved "
                      "to dense unrelated binary content");
-    for (int i = 0; idt->ImportLookupTable; ++i, ++idt) {
+    for (; idt->ImportLookupTable; ++idt) {
       char *dllname;
       if (!(dllname = GetRva(exe, idt->DllNameRva, 2)))
         Die(exe->path, "PE DllNameRva doesn't resolve to a PE section");
@@ -296,7 +296,7 @@ static void CheckPe(const char *path, char *map, size_t size) {
         Die(exe->path, "PE ImportLookupTable RVA didn't resolve to a section");
       if (!(iat = GetRva(exe, idt->ImportAddressTable, 8)))
         Die(exe->path, "PE ImportAddressTable RVA didn't resolve to a section");
-      for (int j = 0;; ++j, ++ilt, ++iat) {
+      for (;; ++ilt, ++iat) {
         if (*ilt != *iat) {
           Die(exe->path, "PE ImportLookupTable and ImportAddressTable should "
                          "have identical content");

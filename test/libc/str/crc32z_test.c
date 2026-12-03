@@ -405,4 +405,5 @@ BENCH(crc32_z, bench) {
                  vv += crc32_bloated(0, kHyperion, kHyperionSize));
   BENCHMARK_GBPS(100, kHyperionSize,
                  vv += crc32_uber_alles(0, kHyperion, kHyperionSize));
+  (void)vv;
 }

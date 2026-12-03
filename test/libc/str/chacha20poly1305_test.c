@@ -173,7 +173,6 @@ BENCH(chacha20poly1305, bench) {
   int aad_len = 12;
   uint8_t aead_aad[aad_len];
 
-  int res = 0;
   uint8_t tag[16];
   struct timespec a, b;
   clock_t t1, t2;
@@ -193,7 +192,6 @@ BENCH(chacha20poly1305, bench) {
     Hacl_AEAD_Chacha20Poly1305_encrypt(cipher, tag, plain, SIZE, aead_aad,
                                        aad_len, aead_key, aead_nonce);
 
-    res ^= tag[0] ^ tag[15];
   }
   b = timespec_mono();
   t2 = clock();

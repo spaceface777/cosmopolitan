@@ -183,6 +183,7 @@ TEST(__mulvdi3, testOverflow) {
   x = 3037000500;
   x *= 3037000500;
   EXPECT_TRUE(overflowed_);
+  (void)x;  // the arithmetic is the test
 }
 
 /* 32-BIT SIGNED ADDITION */
@@ -279,6 +280,7 @@ TEST(__addvti3, testOverflow) {
   x = INT128_MAX;
   x += 1;
   EXPECT_TRUE(overflowed_);
+  (void)x;  // the arithmetic is the test
 }
 
 /* 128-BIT SIGNED SUBTRACTION */
@@ -299,6 +301,7 @@ TEST(__subvti3, testOverflow) {
   x = INT128_MIN;
   x -= 1;
   EXPECT_TRUE(overflowed_);
+  (void)x;  // the arithmetic is the test
 }
 
 /* 128-BIT SIGNED NEGATION */
@@ -352,6 +355,7 @@ TEST(__mulvti3, testOverflow) {
   x = 0xb504f333f9de5be0;
   x *= 0xb504f333f9de6d29;
   EXPECT_TRUE(overflowed_);
+  (void)x;  // the arithmetic is the test
 }
 
 #endif /* __llvm__ */
