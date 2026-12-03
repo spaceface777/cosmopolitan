@@ -72,11 +72,14 @@
 #define ASMPREINIT107 107
 #define ASMPREINIT117 117
 
-#ifdef __x86__
-#define GUFF " #"
-#else
-#define GUFF " //"
-#endif
+// .init_array and .preinit_array sections get their types from their names;
+// .ctors has to be given its type, as assembly code does: a section attribute
+// can't (GCC 16 quotes a name that has commas in it). Top-level asm comes out
+// before the functions and variables, so .init_array entries can't use it, or
+// they'd come before those of the constructors above.
+#define ASM_CTORS(name, fn)                                            \
+  __asm__(".section\t" name ",\"aw\",@init_array\n\t.balign\t8\n\t" \
+          ".quad\t" #fn "\n\t.previous")
 
 int event;
 int events[N];
@@ -171,56 +174,46 @@ __attribute__((__constructor__(65535))) void ctor65535(void) {
 void asminit(void) {
   events[event++] = ASMINIT;
 }
-__attribute__((__section__(
-    ".init_array,\"aw\",@init_array" GUFF))) void *const kAsminit[] = {asminit};
+__attribute__((__section__(".init_array"))) void *kAsminit[] = {asminit};
 
 void asminit105(void) {
   events[event++] = ASMINIT105;
 }
-__attribute__((__section__(
-    ".init_array.105,\"aw\",@init_array" GUFF))) void *const kAsminit105[] = {
-    asminit105};
+__attribute__((__section__(".init_array.105")))
+void *kAsminit105[] = {asminit105};
 
 void asminit115(void) {
   events[event++] = ASMINIT115;
 }
-__attribute__((__section__(
-    ".init_array.115,\"aw\",@init_array" GUFF))) void *const kAsminit115[] = {
-    asminit115};
+__attribute__((__section__(".init_array.115")))
+void *kAsminit115[] = {asminit115};
 
 void asmpreinit(void) {
   events[event++] = ASMPREINIT;
 }
-__attribute__((__section__(
-    ".preinit_array,\"a\",@preinit_array" GUFF))) void *const kAsmpreinit[] = {
-    asmpreinit};
+__attribute__((__section__(".preinit_array")))
+void *kAsmpreinit[] = {asmpreinit};
 
 void asmpreinit107(void) {
   events[event++] = ASMPREINIT107;
 }
-__attribute__((
-    __section__(".preinit_array.107,\"a\",@preinit_array" GUFF))) void
-    *const kAsmpreinit107[] = {asmpreinit107};
+__attribute__((__section__(".preinit_array.107")))
+void *kAsmpreinit107[] = {asmpreinit107};
 
 void asmctor(void) {
   events[event++] = ASMCTOR;
 }
-__attribute__((__section__(
-    ".ctors,\"aw\",@init_array" GUFF))) void *const kAsmctor[] = {asmctor};
+ASM_CTORS(".ctors", asmctor);
 
 void asmctor103(void) {
   events[event++] = ASMCTOR103;
 }
-__attribute__((__section__(
-    ".ctors.103,\"aw\",@init_array" GUFF))) void *const kAsmctor103[] = {
-    asmctor103};
+ASM_CTORS(".ctors.103", asmctor103);
 
 void asmctor113(void) {
   events[event++] = ASMCTOR113;
 }
-__attribute__((__section__(
-    ".ctors.113,\"aw\",@init_array" GUFF))) void *const kAsmctor113[] = {
-    asmctor113};
+ASM_CTORS(".ctors.113", asmctor113);
 
 const int want[N] = {
     ASMPREINIT,  //
