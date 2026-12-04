@@ -1,24 +1,49 @@
-# . cosmocc.sh: sourced by build.sh and selfhost.sh. Fetches cosmocc 4.0.2, whose GCC
-# builds the libc as in cosmocc-build, into $BOOT, and defines cosmo, which runs this
-# tree's build with it for $ARCH like cosmocc-build's lib.sh: cosmo [make args...]
-BOOT=${BOOT:-$HOME/cosmocc-4.0.2}
+# . cosmocc.sh: sourced by build.sh and selfhost.sh. Installs the pinned cosmocc-build release
+# (https://github.com/spaceface777/cosmocc-build), whose GCC builds the libc as that project
+# does, into $BOOT, and defines cosmo, which runs this tree's build with it for $ARCH like
+# cosmocc-build's lib.sh: cosmo [make args...]. It takes the native gcc archive for this
+# machine's CPU, which has the compilers for both targets, and installs it with the release's
+# own installer, which also checks that it compiles a program here.
+# Its compilers find the thread pointer as tlscc would make them (TLSCC=), and the tests run on
+# this machine and not in blink or qemu (EMULATE=).
+COSMOCC_RELEASE=2026.12.04-66
+BOOT=${BOOT:-$HOME/cosmocc-$COSMOCC_RELEASE}
 if [ ! -x "$BOOT/bin/make" ]; then
-  mkdir -p "$BOOT"
-  curl -fsSL -o "$BOOT.zip" https://github.com/jart/cosmopolitan/releases/download/4.0.2/cosmocc-4.0.2.zip
+  # the CPU's archive: on Windows on ARM, Git Bash is an x64 program
+  case $(uname -m)-${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}} in
+    *-ARM64|aarch64-*|arm64-*) a=cosmocc-gcc-arm64.tar.xz ;;
+    *) a=cosmocc-gcc-amd64.tar.xz ;;
+  esac
+  d=$HOME/cosmocc-dl
+  mkdir -p "$d"
+  for f in $a bsdtar install.sh install.ps1; do
+    curl -fsSL --retry 3 -o "$d/$f" \
+      "https://github.com/spaceface777/cosmocc-build/releases/download/$COSMOCC_RELEASE/$f"
+  done
   if command -v sha256sum >/dev/null; then s=sha256sum; else s="shasum -a 256"; fi
-  echo "85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44  $BOOT.zip" | $s -c -
-  if command -v unzip >/dev/null; then
-    unzip -q -d "$BOOT" "$BOOT.zip"
-  else  # git bash on windows: its bsdtar reads zip files
-    (cd "$BOOT" && /c/Windows/System32/tar.exe -xf "$(cygpath -w "$BOOT.zip")")
-  fi
-  rm -f "$BOOT.zip"
+  grep -E " ($a|bsdtar|install\.sh|install\.ps1)\$" >"$d/SHA256SUMS" <<'EOF'
+b3cd0762618142c2954014c42ca41096a9638f6e9cf2b1d38e6e7b82bef8d2a2  cosmocc-gcc-amd64.tar.xz
+fb880cd210942096c6554a8a17743d74717ef1dc40f770399053787525603dbe  cosmocc-gcc-arm64.tar.xz
+20289d0dac020175ad83eef36552e55e557335f1201b5ac1d0bb7ca77e7cc893  bsdtar
+7bd7f66c32cefd5f7137a635e99f5b88669f3d975db1918de5b8cddb73ad873a  install.sh
+824bcea4e5767f998d9df6f1c4834d905ec00502fd4828026632895ecd3c6dfe  install.ps1
+EOF
+  (cd "$d" && $s -c SHA256SUMS) || { echo "cosmocc: checksum mismatch"; exit 1; }
+  if [ "$(uname -o 2>/dev/null)" = Msys ]; then
+    cp "$d/bsdtar" "$d/bsdtar.exe"
+    COSMOCC_DIR=$(cygpath -w "$BOOT") COSMOCC_ARCHIVE=$(cygpath -w "$d/$a") \
+      COSMOCC_BSDTAR=$(cygpath -w "$d/bsdtar.exe") \
+      powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$d/install.ps1")"
+  else
+    sh "$d/install.sh" --dir "$BOOT" --archive "$d/$a" --bsdtar "$d/bsdtar" --no-binfmt
+  fi || { echo "cosmocc: install failed"; exit 1; }
+  rm -f "$d"/*
 fi
 NPROC=${NPROC:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)}
 cosmo() {
   env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 "$BOOT/bin/make" -j"$NPROC" \
     COSMOCC="$BOOT" TOOLCHAIN="$BOOT/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= \
-    FIXUPOBJ="$BOOT/bin/fixupobj" m=$ARCH "$@"
+    FIXUPOBJ="$BOOT/bin/fixupobj" TLSCC= EMULATE= m=$ARCH "$@"
 }
 # the tree's make and the build tools that the Makefile runs from $(BOOTSTRAP), with the names
 # it gives them, and those it runs from build/bootstrap: boot_targets lists their targets, and
