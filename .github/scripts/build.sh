@@ -9,7 +9,6 @@ set -eu
 ARCH=$1
 . .github/scripts/cosmocc.sh
 mkdir -p o/ci
-fixupobj_stage
 list_tests | grep -E "${CI_TESTS:-.}" >o/ci/$ARCH.runs
 echo "$ARCH: $(wc -l <o/ci/$ARCH.runs) tests"
 t="o/$ARCH/ape/ape.elf o/$ARCH/tool/net/redbean o/$ARCH/tool/net/redbean.dbg"

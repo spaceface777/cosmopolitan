@@ -2,10 +2,9 @@
 # selfhost.sh ARCH: in the tree, with the time zone files unpacked (tz.sh), builds the tree
 # for ARCH on this machine and runs its tests through make, as `make o/ARCH/test` does.
 # It builds with the tree's own make and build tools (compile, zipobj, package, ...), so that
-# only the compiler (GCC and binutils) comes from cosmocc 4.0.2, whose tools have the old libc
-# (its zipobj fails on macOS 27, and its make misreads the new libc's exit codes on
-# Windows). They come from o/ci/boot-ARCH.tar (build.sh) if it's there, or else stage 1
-# builds them here with cosmocc 4.0.2 (log: o/ci/stage1.log). Make output goes to
+# only the compiler (GCC and binutils) comes from the pinned cosmocc release (cosmocc.sh), and
+# the tools run with this tree's libc. They come from o/ci/boot-ARCH.tar (build.sh) if it's
+# there, or else stage 1 builds them here with the release (log: o/ci/stage1.log). Make output goes to
 # o/ci/selfhost.log; prints the targets that failed and exits 1 if any did.
 # $SELFHOST_TARGET replaces o/ARCH/test.
 set -u
@@ -39,7 +38,7 @@ if [ "$(uname -o 2>/dev/null)" = Msys ]; then
   run="powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/noprivs.ps1"
 fi
 # the tree's own make and build tools: from the build job (o/ci/boot-ARCH.tar), built on
-# Linux, or else built here with cosmocc 4.0.2 (stage 1). Their path is relative, since Git
+# Linux, or else built here with the release (stage 1). Their path is relative, since Git
 # Bash turns /d/... arguments into D:/..., and make reads the colon as a rule.
 B=o/ci/boot/bin
 if [ -f o/ci/boot-$ARCH.tar ]; then
