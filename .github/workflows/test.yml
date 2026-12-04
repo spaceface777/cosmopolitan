@@ -3,9 +3,10 @@
 # build builds the x86-64 and AArch64 test suites, each on its own arch, and packs them
 # (.github/scripts/pack.sh) as thin x86-64 and thin AArch64 sets; fat packs the fat set.
 # test runs on every runner each set its CPU runs natively, and on Windows ARM64 the thin
-# x86-64 set under emulation too. selfhost rebuilds the tree on every runner that can run
-# the compiler (all but Windows ARM64, which has no native cosmocc yet) with the make and
-# build tools that build built, and runs the tests through make.
+# x86-64 set under emulation too. selfhost rebuilds the tree on every runner with the make and
+# build tools that build built, and runs the tests through make. On Windows ARM64 it builds
+# the x86-64 tree with the release's native AArch64 compilers, and the x86-64 make, tools and
+# tests run emulated: Windows can't start the AArch64 build's ELF programs.
 
 name: test
 
@@ -172,6 +173,8 @@ jobs:
           - {os: windows-2022, arch: x86_64}
           - {os: windows-2025, arch: x86_64}
           - {os: windows-2025-vs2026, arch: x86_64}
+          - {os: windows-11-arm, arch: x86_64}
+          - {os: windows-11-vs2026-arm, arch: x86_64}
           - {os: macos-15-intel, arch: x86_64}
           - {os: macos-26-intel, arch: x86_64}
           - {os: macos-15, arch: aarch64}
