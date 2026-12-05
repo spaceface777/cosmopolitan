@@ -27,6 +27,7 @@
 #include "libc/limits.h"
 #include "libc/macros.h"
 #include "libc/nexgen32e/rdtsc.h"
+#include "libc/nt/thread.h"
 #include "libc/runtime/internal.h"
 #include "libc/runtime/runtime.h"
 #include "libc/runtime/stack.h"
@@ -69,6 +70,7 @@ extern init_f *__init_array_end[] __attribute__((__weak__));
 extern char ape_stack_prot[] __attribute__((__weak__));
 extern pthread_mutex_t __mmi_lock_obj;
 extern int hostos asm("__hostos");
+__msabi extern typeof(TlsAlloc) *const __imp_TlsAlloc;
 
 void __nocolor_init(void);
 void __pagesize_init(unsigned long *auxv);
@@ -90,6 +92,43 @@ wontreturn textstartup void cosmo(long *sp, struct Syslib *m1, char *exename,
   // get startup timestamp as early as possible
   // its used by --strace and also kprintf() %T
   kStartTsc = rdtsc();
+
+  // learn the host before the thread pointer is set: code finds it
+  // where the host keeps it per thread (__cosmo_tp_xN), which differs
+  if (!(hostos = os)) {
+    if (SupportsFreebsd() && is_freebsd) {
+      hostos = _HOSTFREEBSD;
+    } else if (SupportsXnu() && m1) {
+      hostos = _HOSTXNU;
+    } else if (SupportsLinux()) {
+      hostos = _HOSTLINUX;
+    } else {
+      notpossible;
+    }
+  }
+  if (IsXnu()) {
+    // __set_tls() takes a slot of libSystem's thread specific data
+    if (!(__syslib = m1)) {
+      notpossible;
+    }
+  } else if (IsWindows()) {
+    // windows imports are resolved through the ape loader's functions. we
+    // keep a copy of what it hands us, so that our memory is all a forked
+    // child needs: fork() doesn't copy the loader's memory (see fork-nt.c)
+    static struct WinArmLib winarm;
+    static char16_t winarm_path16[PATH_MAX];
+    struct WinArmLib *wa = (struct WinArmLib *)m1;
+    if (!wa || wa->magic != WINARM_MAGIC)
+      notpossible;
+    winarm = *wa;
+    for (int i = 0; i + 1 < PATH_MAX; ++i)
+      if (!(winarm_path16[i] = wa->path16[i]))
+        break;
+    winarm.path16 = winarm_path16;
+    __winarm = &winarm;
+    // __set_tls() keeps the thread pointer in this slot of the teb
+    __tls_index = __imp_TlsAlloc();
+  }
 
   // enable enough tls to survive until it can be allocated properly
   struct CosmoTib tib = {
@@ -125,43 +164,15 @@ wontreturn textstartup void cosmo(long *sp, struct Syslib *m1, char *exename,
   __program_executable_name = exename;
   program_invocation_name = argv[0];
   __oldstack = (intptr_t)sp;
-  if (!(hostos = os)) {
-    if (SupportsFreebsd() && is_freebsd) {
-      hostos = _HOSTFREEBSD;
-    } else if (SupportsXnu() && m1) {
-      hostos = _HOSTXNU;
-    } else if (SupportsLinux()) {
-      hostos = _HOSTLINUX;
-    } else {
-      notpossible;
-    }
-  }
 
   const char *magnums;
   if (IsFreebsd()) {
     magnums = syscon_freebsd;
   } else if (IsXnu()) {
-    if (!(__syslib = m1)) {
-      notpossible;
-    }
     magnums = syscon_xnu;
   } else if (IsLinux()) {
     magnums = syscon_linux;
   } else if (IsWindows()) {
-    // windows imports are resolved through the ape loader's functions. we
-    // keep a copy of what it hands us, so that our memory is all a forked
-    // child needs: fork() doesn't copy the loader's memory (see fork-nt.c)
-    static struct WinArmLib winarm;
-    static char16_t winarm_path16[PATH_MAX];
-    struct WinArmLib *wa = (struct WinArmLib *)m1;
-    if (!wa || wa->magic != WINARM_MAGIC)
-      notpossible;
-    winarm = *wa;
-    for (int i = 0; i + 1 < PATH_MAX; ++i)
-      if (!(winarm_path16[i] = wa->path16[i]))
-        break;
-    winarm.path16 = winarm_path16;
-    __winarm = &winarm;
     magnums = syscon_windows;
   } else {
     notpossible;

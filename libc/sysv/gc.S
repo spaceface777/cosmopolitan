@@ -70,7 +70,8 @@ __gc:	beg
 
 //	if this code fails
 //	check if CosmoTib's size changed
-	sub	x8,x28,#1024			// __get_tls()
+	bl	__cosmo_tp_x8			// x30 means nothing here
+	sub	x8,x8,#1024			// __get_tls()
 	ldr	x9,[x8,0x48]			// tib::garbages
 	ldr	x10,[x9]			// g->i
 	ldr	x8,[x9,8]			// g->p
