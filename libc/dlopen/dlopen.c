@@ -338,8 +338,7 @@ wontreturn dontinstrument static void foreign_helper(void **p) {
   __foreign.dlerror = p[3];
   __foreign.thread_new = p[4];
   __foreign.thread_free = p[5];
-  __foreign.tib = p[6];  // the helper reads it, since fixupobj rewrites
-                         // our reads of tpidr_el0 to read x28 instead
+  __foreign.tib = p[6];  // the helper's tpidr_el0, which it read itself
   _longjmp(__foreign.jb, 1);
 }
 
