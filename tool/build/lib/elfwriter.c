@@ -19,6 +19,7 @@
 #include "tool/build/lib/elfwriter.h"
 #include "libc/assert.h"
 #include "libc/calls/calls.h"
+#include "libc/elf/cosmoabi.h"
 #include "libc/elf/def.h"
 #include "libc/intrin/maps.h"
 #include "libc/log/check.h"
@@ -191,8 +192,35 @@ struct ElfWriter *elfwriter_open(const char *path, int mode, int arch) {
   return elf;
 }
 
+// Appends the note of Cosmopolitan's object ABI, which the linkers require
+// of each object: see libc/elf/cosmoabi.h
+static void AppendCosmoAbiNote(struct ElfWriter *elf) {
+  uint32_t abi, *p;
+  switch (elf->ehdr->e_machine) {
+    case EM_NEXGEN32E:
+      abi = COSMO_ABI_X86_64;
+      break;
+    case EM_AARCH64:
+      abi = COSMO_ABI_AARCH64;
+      break;
+    default:
+      return;
+  }
+  elfwriter_align(elf, 4, 0);
+  elfwriter_startsection(elf, ".note.cosmo.abi", SHT_NOTE, SHF_EXCLUDE);
+  p = elfwriter_reserve(elf, 24);
+  p[0] = 6;  // namesz: "Cosmo"
+  p[1] = 4;  // descsz
+  p[2] = NT_COSMO_ABI;
+  memcpy(p + 3, "Cosmo\0\0\0", 8);
+  p[5] = abi;
+  elfwriter_commit(elf, 24);
+  elfwriter_finishsection(elf);
+}
+
 void elfwriter_close(struct ElfWriter *elf) {
   size_t i;
+  AppendCosmoAbiNote(elf);
   FlushTables(elf);
   CHECK_NE(-1, msync(elf->map, elf->wrote, MS_ASYNC));
   CHECK_NE(-1, munmap(elf->map, elf->mapsize));
