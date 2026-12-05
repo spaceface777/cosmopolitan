@@ -124,13 +124,8 @@ COSMOPOLITAN_C_START_
 #if defined(__GNUC__) && defined(__aarch64__) && !defined(__cplusplus)
 /* this header is included by 700+ files; therefore we */
 /* hand-roll &__get_tls()->tib_errno to avoid #include */
-/* cosmopolitan uses x28 as the tls register b/c apple */
-#define errno                                       \
-  (*__extension__({                                 \
-    errno_t *__ep;                                  \
-    __asm__("sub\t%0,x28,#1024-0x3c" : "=r"(__ep)); \
-    __ep;                                           \
-  }))
+#define errno                                                     \
+  (*(errno_t *)((char *)__builtin_thread_pointer() - 1024 + 0x3c))
 #else
 #define errno (*__errno_location())
 #endif

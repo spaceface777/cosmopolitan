@@ -139,7 +139,10 @@ vfork:
 	ldp	x29,x30,[sp],16
 #endif
 
-	sub	x9,x28,#1024		// sizeof(CosmoTib)
+	mov	x11,x30			// not on the stack, which the child shares
+	bl	__cosmo_tp_x9		// __get_tls()+1, changes x16, x17, x30
+	mov	x30,x11
+	sub	x9,x9,#1024		// sizeof(CosmoTib)
 	ldr	w10,[x9,0x3c]		// avoid question of @vforksafe errno
 	adrp	x8,__hostos
 	ldr	w8,[x8,#:lo12:__hostos]
@@ -162,7 +165,7 @@ vfork:
 //	} else {
 //	  __get_tls()->tib_flags &= ~TIB_FLAG_VFORKED;
 //	}
-	sub	x1,x28,#1024		// sizeof(CosmoTib)
+	mov	x1,x9			// __get_tls(), which the svc kept
 	ldr	x2,[x1,64]
 	cbnz	x0,2f
 	orr	x2,x2,#TIB_FLAG_VFORKED

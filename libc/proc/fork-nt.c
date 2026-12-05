@@ -119,8 +119,11 @@ textwindows static void sys_fork_nt_child(void) {
 
   // setup runtime
   __klog_handle = 0;
+#ifdef __x86_64__
+  // aarch64 did this first thing (__winarm_fork_child)
   __tls_index = __imp_TlsAlloc();
   __set_tls_win32(__winmain_tib);
+#endif
   __tls_enabled_set(true);
 
   // forget posix advisory locks

@@ -414,7 +414,9 @@ static void IndexSections(struct Package *pkg, struct Object *obj) {
       sect.kind = kData;
     } else if (shdr->sh_type == SHT_PROGBITS &&
                (shdr->sh_flags & SHF_EXECINSTR)) {
-      if (strcmp(name, ".privileged")) {
+      // as ape.lds puts them: .privileged and .privileged.*, e.g. the
+      // aarch64 thread pointer accessors, which privileged code calls
+      if (strcmp(name, ".privileged") && !startswith(name, ".privileged.")) {
         sect.kind = kText;
       } else {
         sect.kind = kPrivilegedText;

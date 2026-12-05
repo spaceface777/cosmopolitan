@@ -96,8 +96,8 @@ forceinline pureconst struct CosmoTib *__get_tls(void) {
   __asm__("movq\t%%fs:0, %0" : "=r"(__tib));
   return __tib;
 #elif defined(__aarch64__)
-  register struct CosmoTib *__tls __asm__("x28");
-  return __tls - 1;
+  // the compiler calls the c library's __cosmo_tp_xN() for it
+  return (struct CosmoTib *)__builtin_thread_pointer() - 1;
 #endif
 }
 

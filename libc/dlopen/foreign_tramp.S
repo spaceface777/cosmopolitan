@@ -143,7 +143,9 @@ foreign_tramp:
 	bl	__sig_block
 	str	x0,[sp,0xd8]
 
-//	switch to foreign tls
+//	switch to foreign tls, keeping ours
+	mrs	x0,tpidr_el0
+	str	x0,[sp,0xe0]
 	bl	__foreign_tp
 	cbz	x0,1f
 	msr	tpidr_el0,x0
@@ -184,8 +186,9 @@ foreign_tramp:
 	stp	x4,x5,[sp,0xb0]
 	stp	x6,x7,[sp,0xc0]
 
-//	restore tls, which clone() sets to x28
-	msr	tpidr_el0,x28
+//	restore our tls
+	ldr	x0,[sp,0xe0]
+	msr	tpidr_el0,x0
 
 //	unblock signals
 	ldr	x0,[sp,0xd8]
