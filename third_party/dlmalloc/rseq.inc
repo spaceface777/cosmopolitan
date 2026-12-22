@@ -178,6 +178,56 @@ static inline struct Chunk *pop_chunk(unsigned char flindex) {
   return chunk;
 }
 
+// chunks freed by threads that aren't registered with rseq
+alignas(CACHELINE) static _Atomic(struct Chunk *) orphans[8];
+
+// returns true if the kernel restarts this thread's rseq sections
+//
+// it doesn't for threads that foreign code creates after cosmo_dlopen(),
+// since nothing registers them with their tib. they'd all look like they
+// run on cpu zero. they use the threaded allocator instead, and put the
+// chunks of others which they free in orphans[]
+static inline bool is_registered(void) {
+  return LIKELY(__get_rseq()->cpu_id >= 0);
+}
+
+static void push_orphan(struct Chunk *chunk, unsigned char flindex) {
+  chunk->next = atomic_load_explicit(&orphans[flindex], memory_order_relaxed);
+  while (!atomic_compare_exchange_weak_explicit(
+      &orphans[flindex], &chunk->next, chunk, memory_order_release,
+      memory_order_relaxed)) {
+  }
+}
+
+static inline void release_chunk(struct Chunk *chunk) {
+  if (is_registered()) {
+    push_chunk(chunk, chunk->flindex);
+  } else {
+    push_orphan(chunk, chunk->flindex);
+  }
+}
+
+// moves orphaned chunks to this cpu's freelist, for a registered thread
+static bool adopt_orphans(unsigned char flindex) {
+  struct Chunk *chunk, *next;
+  if (!atomic_load_explicit(&orphans[flindex], memory_order_relaxed))
+    return false;
+  chunk = atomic_exchange_explicit(&orphans[flindex], 0, memory_order_acquire);
+  if (!chunk)
+    return false;
+  for (; chunk; chunk = next) {
+    next = chunk->next;
+    push_chunk(chunk, flindex);
+  }
+  return true;
+}
+
+// slabs can't be trimmed while another thread might be using them, and
+// pthread_orphan_np() doesn't know about the threads of foreign code
+static bool is_trimmable(void) {
+  return pthread_orphan_np() && __tls_foreign != TLS_FOREIGN_SLOT;
+}
+
 static bool is_slab_used(struct Slab *slab) {
   char *p = slab->memory;
   char *e = slab->memory + SLAB_SIZE - sizeof(struct Slab);
@@ -248,6 +298,10 @@ static int trim_slabs(void) {
 
 static void *dlmalloc_rseq_populate(size_t n) {
 
+  // reuse what foreign threads have freed
+  if (adopt_orphans(kPickSize[n]))
+    return TRY_AGAIN;
+
   // makes it possible to limit the growth of untrimmable rseq memory
   //
   // this may be tuned using `export COSMOPOLITAN_M_RSEQ_MAX=x` since
@@ -271,7 +325,7 @@ static void *dlmalloc_rseq_populate(size_t n) {
                                               memory_order_relaxed,
                                               memory_order_relaxed)) {
       if (max == 1)
-        if (pthread_orphan_np())
+        if (is_trimmable())
           trim_slabs();
       break;
     }
@@ -318,6 +372,8 @@ static void *dlmalloc_rseq_populate(size_t n) {
 }
 
 static inline void *dlmalloc_rseq_actual(size_t n) {
+  if (!is_registered())
+    return dlmalloc_threaded(n);
   for (;;) {
     struct Chunk *chunk;
     if (LIKELY((chunk = pop_chunk(kPickSize[n])))) {
@@ -344,7 +400,7 @@ static void dlfree_rseq(void *ptr) {
   if (LIKELY(ptr)) {
     struct Chunk *chunk = get_chunk(ptr);
     if (LIKELY(chunk->next == ALLOCATED)) {
-      push_chunk(chunk, chunk->flindex);
+      release_chunk(chunk);
     } else {
       dlfree_threaded(ptr);
     }
@@ -392,7 +448,7 @@ static void *dlrealloc_rseq(void *ptr, size_t n) {
   if (UNLIKELY(!(ptr2 = dlmalloc(n))))
     return 0;
   memcpy(ptr2, ptr, kSizes[chunk->flindex]);
-  push_chunk(chunk, chunk->flindex);
+  release_chunk(chunk);
   return ptr2;
 }
 
@@ -466,7 +522,7 @@ static struct mallinfo dlmallinfo_rseq(void) {
 // rseq trimming is supported when a single posix thread exists
 static int dlmalloc_trim_rseq(size_t pad) {
   int actually_released_memory = 0;
-  if (pthread_orphan_np())
+  if (is_trimmable())
     actually_released_memory |= trim_slabs();
   actually_released_memory |= dlmalloc_trim_threaded(pad);
   return actually_released_memory;
