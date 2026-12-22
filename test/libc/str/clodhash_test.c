@@ -85,7 +85,8 @@ TEST(clodhash, allLengths) {
 // result can't depend on alignment or the bytes after the nul, and we
 // can't read into the next page unless the string actually goes there
 TEST(clodhash, pageBoundary) {
-  int gran = sysconf(_SC_GRANSIZE);
+  // the straddling strings start more than 4096 bytes before the end
+  int gran = MAX(8192, sysconf(_SC_GRANSIZE));
   char *map = mmap(0, gran * 2, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   ASSERT_NE(MAP_FAILED, map);
@@ -160,7 +161,8 @@ TEST(clodhash_bytes, allNuls) {
 }
 
 TEST(clodhash_bytes, pageBoundary) {
-  int gran = sysconf(_SC_GRANSIZE);
+  // the straddling strings start more than 4096 bytes before the end
+  int gran = MAX(8192, sysconf(_SC_GRANSIZE));
   char *map = mmap(0, gran * 2, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   ASSERT_NE(MAP_FAILED, map);
