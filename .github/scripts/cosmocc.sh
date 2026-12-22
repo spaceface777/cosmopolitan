@@ -6,7 +6,7 @@
 # own installer, which also checks that it compiles a program here.
 # Its compilers find the thread pointer as tlscc would make them (TLSCC=), and the tests run on
 # this machine and not in blink or qemu (EMULATE=).
-COSMOCC_RELEASE=2026.12.22-run51097750460  # not a release: toolchain.sh, unpacked from tz.tar
+COSMOCC_RELEASE=2026.12.22-run51147279034  # not a release: toolchain.sh, unpacked from tz.tar
 BOOT=${BOOT:-$HOME/cosmocc-$COSMOCC_RELEASE}
 if [ ! -x "$BOOT/bin/make" ]; then
   # the CPU's archive: on Windows on ARM, Git Bash is an x64 program, and only the system's name

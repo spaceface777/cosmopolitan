@@ -1,100 +1,69 @@
-# Compares how often a few tests fail on Windows between the old base and the rebase, and says
-# where they crash. A temporary replacement of the build workflow on this branch only.
 name: build
 
+env:
+  COSMOCC_VERSION: 3.9.2
+
 on:
+  push:
+    branches:
+      - "master"
+      - "flake"
+  pull_request:
+    branches:
+      - "master"
+
+  # run workflow manually from the Actions tab
   workflow_dispatch:
 
-concurrency:
-  group: stress-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-  actions: read
-
 jobs:
-  build:
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+  matrix_on_mode:
+    runs-on: ubuntu-latest
     strategy:
-      fail-fast: false
       matrix:
-        tree: [new]
-        arch: [x86_64]
+        mode: ["", rel]
     steps:
       - uses: actions/checkout@v4
         with:
-          path: new
-      - if: matrix.tree == 'old'
-        uses: actions/checkout@v4
-        with:
-          ref: bcdccfcededdbaccfebb1aca0972a5302c08aa66
-          path: old
-      # sig.c is the same in both but for the crash report
-      - if: matrix.tree == 'old'
-        run: cp ../new/libc/intrin/sig.c libc/intrin/sig.c && python3 -I ../new/.github/scripts/oldrelease.py
-        working-directory: old
-      - run: sh .github/scripts/binfmt.sh
-        working-directory: ${{ matrix.tree }}
-      - run: sh .github/scripts/tz.sh tz.tar && tar xf tz.tar && rm tz.tar
-        working-directory: ${{ matrix.tree }}
-      - run: |
-          CI_TESTS='pending_signal_execve_test' \
-            sh .github/scripts/build.sh ${{ matrix.arch }}
-          cp o/${{ matrix.arch }}/third_party/make/make.dbg o/ci/
-          tar -C o/ci -cf o/ci/set.tar thin-${{ matrix.arch }} boot
-        working-directory: ${{ matrix.tree }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.tree }}-${{ matrix.arch }}
-          path: ${{ matrix.tree }}/o/ci/set.tar
-          retention-days: 3
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sym-${{ matrix.tree }}-${{ matrix.arch }}
-          path: |
-            ${{ matrix.tree }}/o/ci/dbg-${{ matrix.arch }}.tar
-            ${{ matrix.tree }}/o/ci/make.dbg
-          retention-days: 3
+          # Full checkout needed for git-restore-mtime-bare.
+          fetch-depth: 0
 
-  stress:
-    needs: build
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025-vs2026]
-        tree: [new]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      # TODO(jart): fork this action.
+      - uses: chetan/git-restore-mtime-action@v2
+
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
-          name: ${{ matrix.tree }}-x86_64
-          path: x
-      - if: contains(matrix.os, 'arm')
-        uses: actions/download-artifact@v4
+          path: |
+            .cosmocc
+            o
+          key: ${{ env.COSMOCC_VERSION }}-${{ matrix.mode }}-${{ github.sha }}
+          restore-keys: |
+            ${{ env.COSMOCC_VERSION }}-${{ matrix.mode }}-
+            ${{ env.COSMOCC_VERSION }}-
+
+      - name: Restore mtimes
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          while read mtime file; do
+            [ -f "$file" ] && touch -d "@$mtime" "$file"
+          done < o/.mtimes
+
+      - name: support ape bins 1
+        run: sudo cp -a build/bootstrap/ape.elf /usr/bin/ape
+
+      - name: support ape bins 2
+        run: sudo sh -c "echo ':APE:M::MZqFpD::/usr/bin/ape:' >/proc/sys/fs/binfmt_misc/register"
+
+      - name: make matrix
+        run: V=0 make -j2 MODE=${{ matrix.mode }}
+
+      - name: Save mtimes
+        run: |
+          find o -type f -exec stat -c "%Y %n" {} \; > o/.mtimes
+
+      - uses: actions/cache/save@v4
         with:
-          name: ${{ matrix.tree }}-aarch64
-          path: a
-      - run: |
-          uname -a; uname -m; env | grep PROCESSOR || :
-          mkdir -p o/ci
-          tar -C o/ci -xf x/set.tar && rm x/set.tar
-          cp o/ci/boot/bin/make o/ci/boot/bin/make.com
-          for i in 1 2 3; do
-            git worktree add -q --detach t$i HEAD
-            mkdir -p t$i/o/ci
-            cp -r o/ci/boot t$i/o/ci/
-          done
-          if [ -f a/set.tar ]; then tar -C a -xf a/set.tar && rm a/set.tar; fi
-        shell: bash
-      - run: ./.github/scripts/stress.ps1 8
-        shell: pwsh
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stress-${{ matrix.os }}-${{ matrix.tree }}
-          path: stress
-          retention-days: 7
+          path: |
+            .cosmocc
+            o
+          key: ${{ env.COSMOCC_VERSION }}-${{ matrix.mode }}-${{ github.sha }}
