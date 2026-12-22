@@ -863,32 +863,6 @@ dontinstrument static void foreign_tls_enable(void *tp) {
   __atomic_store_n(&__tls_foreign, TLS_FOREIGN_SLOT, __ATOMIC_RELEASE);
 }
 
-#ifdef __aarch64__
-
-// tells libc/sysv/tlsasm.S to stop trusting x28 on apple silicon
-static void foreign_tls_silicon(void) {
-  if (!__tls_xnu_key)
-    return;  // ape loader is too old
-  char *tp = (char *)__adj_tls(__get_tls());
-  if (__syslib->__pthread_getspecific(__tls_xnu_key - 1) != tp)
-    return;  // should never happen
-  // apple's pthread_getspecific() just reads from tpidrro_el0 and if
-  // it's possible for us to do that too then we avoid saving all the
-  // registers just to call a function
-  char mode = TLS_FOREIGN_TSDCALL;
-  uintptr_t tsd = (uintptr_t)__tls_read_tpidrro() & -8;
-  if (tsd && *(char **)(tsd + __tls_index) == tp)
-    mode = TLS_FOREIGN_TSD;
-  __atomic_store_n(&__tls_foreign, mode, __ATOMIC_RELEASE);
-}
-
-static void foreign_tls_silicon_init(void) {
-  static atomic_uint once;
-  cosmo_once(&once, foreign_tls_silicon);
-}
-
-#endif /* __aarch64__ */
-
 struct ForeignArgs {
   atomic_int *ptid;
   atomic_int *ctid;
@@ -1168,7 +1142,6 @@ void *cosmo_dlopen(const char *path, int mode) {
       dlerror_set("you need to recompile the latest ape-m1.c loader");
       res = 0;
     } else {
-      foreign_tls_silicon_init();
       res = dlopen_silicon(path, mode);
     }
 #endif

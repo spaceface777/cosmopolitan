@@ -198,29 +198,57 @@ __get_tls_slow:
 //	thread pointer (i.e. the CosmoTib address plus 1024) and must not
 //	clobber any registers, flags included, other than the one returned.
 //
-//	normally x28 is our thread pointer. once cosmo_dlopen() loads the
-//	system's libc, foreign code may call into cosmo code with x28 being
-//	garbage, so __tls_foreign gets set, and the thread pointer becomes
+//	x28 is our thread pointer while the program starts. it's a callee
+//	saved register to everyone else, so assembly code may use it, and
+//	then call us back or be interrupted by a signal handler. therefore
+//	__enable_tls() sets __tls_foreign, and the thread pointer becomes
 //
-//	  - [tpidr_el0+__tls_index] on linux/bsd, where __tls_index is the
-//	    offset of a __thread variable in the dlopen helper executable
-//	    (unless tpidr_el0 equals x28, i.e. thread was made by our clone)
+//	  - tpidr_el0 on linux/bsd
 //
 //	  - [tpidrro_el0+__tls_index] on apple, where __tls_index is the
-//	    pthread key from __syslib times eight
+//	    pthread key from __syslib times eight, since xnu overwrites
+//	    tpidr_el0 on context switches and zeroes x18
 //
-//	if that slot is null, then the thread was created by foreign code,
-//	so __tls_foreign_slow() is called to allocate a tib for it.
+//	  - the tib in the teb's tls slots on windows, as on x86-64
+//
+//	once cosmo_dlopen() loads the system's libc on linux/bsd, it owns
+//	tpidr_el0, so the thread pointer becomes
+//
+//	  - [tpidr_el0+__tls_index] where __tls_index is the offset of a
+//	    __thread variable in the dlopen helper executable (unless the
+//	    thread was made by our clone, which leaves it in tpidr_el0)
+//
+//	if a slot is null, then the thread was created by foreign code, so
+//	__tls_foreign_slow() is called to allocate a tib for it.
+
+//	the old fixupobj turns every `mrs xN,tpidr_el0` into `mov xN,x28`
+//	so this code goes in a section the new fixupobj knows not to touch
 
 	.macro	define_tls_getter n:req t:req
-	.privileged
+	.section .privileged.tpidr,"ax",%progbits
 	.balign	16
 __get_tls_x\n:
 	adrp	x\n,__tls_foreign
 	add	x\n,x\n,:lo12:__tls_foreign
 	ldarb	w\n,[x\n]
+	tbz	w\n,2,2f
+	tbnz	w\n,0,1f
+	mrs	x\n,tpidr_el0			// TLS_FOREIGN_TPIDR
+	ret
+1:	adrp	x\n,__tls_index			// TLS_FOREIGN_TEB
+	ldr	w\n,[x\n,:lo12:__tls_index]
+	add	x\n,x18,x\n,lsl 3
+	ldr	x\n,[x\n,#0x1480]
+	add	x\n,x\n,#1024			// sizeof(CosmoTib)
+	ret
+2:	b	__get_tls_other_x\n
+	.endfn	__get_tls_x\n,globl
+
+	.privileged
+	.balign	16
+__get_tls_other_x\n:
 	cbnz	w\n,1f
-	mov	x\n,x28
+	mov	x\n,x28				// TLS_FOREIGN_NONE
 	ret
 1:	tbz	w\n,1,3f			// TLS_FOREIGN_SLOT
 	tbnz	w\n,0,__get_tls_slow_x\n	// TLS_FOREIGN_TSDCALL
@@ -234,24 +262,24 @@ __get_tls_x\n:
 	cbz	x\n,__get_tls_slow_x\n
 	ret
 3:	b	__get_tls_slot_x\n
-	.endfn	__get_tls_x\n,globl
+	.endfn	__get_tls_other_x\n
 
-//	the old fixupobj turns every `mrs xN,tpidr_el0` into `mov xN,x28`
-//	so this code goes in a section the new fixupobj knows not to touch
 	.section .privileged.tpidr,"ax",%progbits
 	.balign	16
 __get_tls_slot_x\n:
 	str	x\t,[sp,-16]!
 	mrs	x\n,tpidr_el0
-	eor	x\t,x\n,x28
+	ldr	x\t,[x\n]
+	sub	x\t,x\t,#1
 	cbnz	x\t,2f
-//	tpidr_el0 equals x28 so this might be a thread from our clone()
-//	but make sure x28 isn't a coincidence by checking tib_self2
+//	our dtv starts with a one (see _mktls) whereas glibc, bionic, and
+//	the freebsd libc keep a pointer there, and musl leaves it zero. so
+//	this is a thread from our clone() but check tib_self2 to make sure
 	sub	x\t,x\n,#1024
 	ldr	x\n,[x\t,#0x30]
 	eor	x\n,x\n,x\t
 	cbnz	x\n,2f
-	mov	x\n,x28
+	add	x\n,x\t,#1024
 	ldr	x\t,[sp],16
 	ret
 2:	mrs	x\n,tpidr_el0
@@ -307,8 +335,9 @@ __get_tls_slow_x\n:
 	define_tls_getter 29 0
 
 //	calls __tls_foreign_slow() preserving all registers and flags
-//	which is defined by libc/dlopen/dlopen.c the only thing that can
-//	ever set __tls_foreign on aarch64
+//	which is defined by libc/dlopen/dlopen.c since a program needs it
+//	to have foreign threads. otherwise we return null, since a call to
+//	an undefined weak symbol does nothing on aarch64
 	.weak	__tls_foreign_slow
 //	the result is stored to the caller's frame at 16(sp)
 	.privileged
@@ -341,6 +370,7 @@ __get_tls_slow:
 	stp	q26,q27,[sp,464]
 	stp	q28,q29,[sp,496]
 	stp	q30,q31,[sp,528]
+	mov	x0,#0
 	bl	__tls_foreign_slow
 	str	x0,[sp,560+16]
 	ldp	q30,q31,[sp,528]

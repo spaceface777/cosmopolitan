@@ -37,7 +37,6 @@ register long x5 asm("x5");
 register long sysv_ordinal asm("x8");
 register long freebsd_ordinal asm("x9");
 register long xnu_ordinal asm("x16");
-register long cosmo_tls_register asm("x28");
 
 void report_cancelation_point(int, int);
 
@@ -48,11 +47,13 @@ dontinline long systemfive_cancel(void) {
 // special region of executable memory where cancelation is safe
 dontinline long systemfive_cancellable(void) {
 
+  // a call to a tls getter may change x16 if the linker needs a veneer
+  long ordinal = xnu_ordinal;
+
   // check (1) this is a cancelation point
   // plus (2) cancelations aren't disabled
   struct PosixThread *pth = 0;
-  if (cosmo_tls_register &&            //
-      _weaken(_pthread_cancel_ack) &&  //
+  if (_weaken(_pthread_cancel_ack) &&  //
       (pth = _pthread_self())) {
     // check if cancelation is already pending
     if (!(pth->pt_flags & PT_NOCANCEL) &&
@@ -61,7 +62,7 @@ dontinline long systemfive_cancellable(void) {
 #if IsModeDbg()
     if (!(pth->pt_flags & PT_INCANCEL) && !(pth->pt_flags & PT_NOCANCEL)) {
       if (_weaken(report_cancelation_point))
-        _weaken(report_cancelation_point)(sysv_ordinal, xnu_ordinal);
+        _weaken(report_cancelation_point)(sysv_ordinal, ordinal);
       __builtin_trap();
     }
 #endif
@@ -69,6 +70,7 @@ dontinline long systemfive_cancellable(void) {
 
   // invoke cancellable system call
   // this works for both linux and bsd
+  xnu_ordinal = ordinal;
   asm volatile("mov\tx9,0\n\t"      // clear carry flag (for linux)
                "adds\tx9,x9,0\n\t"  // clear carry flag
                "svc\t0\n"

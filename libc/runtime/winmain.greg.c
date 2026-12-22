@@ -534,8 +534,10 @@ textwindows void __winarm_init(char **argv) {
  * had loaded have to be loaded again: the import slots point into them.
  */
 textwindows wontreturn void __winarm_fork_child(void) {
-  register long x28 asm("x28") = (long)__adj_tls(__winmain_tib);
-  asm volatile("" : "+r"(x28));
+  // the forking thread's tib, in a slot of our own: the parent's index
+  // means nothing in this process (see sys_fork_nt_child)
+  __tls_index = __imp_TlsAlloc();
+  __set_tls(__winmain_tib);
   __tls_enabled_set(false);
   ftrace_enabled(-1);
   struct WinArmForkDlls *d = &__winarm_fork_dlls;

@@ -66,6 +66,8 @@ extern char __tls_foreign;
 #define TLS_FOREIGN_SLOT    1 /* [tpidr_el0+__tls_index] if not x28 */
 #define TLS_FOREIGN_TSD     2 /* [tpidrro_el0+__tls_index] apple tsd */
 #define TLS_FOREIGN_TSDCALL 3 /* __syslib->__pthread_getspecific() */
+#define TLS_FOREIGN_TPIDR   4 /* tpidr_el0, until cosmo_dlopen() */
+#define TLS_FOREIGN_TEB     5 /* [x18+0x1480+__tls_index*8]+1024 */
 
 extern unsigned long __tls_xnu_key; /* pthread key plus one, or zero */
 char *__tls_foreign_slow(void) libcesque;
@@ -106,7 +108,8 @@ forceinline pureconst struct CosmoTib *__get_tls(void) {
 #elif defined(__aarch64__)
   // calls __get_tls_xN where xN is whatever register gcc picks. the
   // getter only clobbers xN (see libc/sysv/tlsasm.S) so we can avoid
-  // trusting x28, which is garbage when foreign code calls into us. a
+  // trusting x28, which is garbage when foreign code calls into us, or
+  // when a signal interrupts assembly code that uses it. a
   // linker veneer may clobber x16 and x17 if the getter is far away
   struct CosmoTib *__tls;
   __asm__("bl\t__get_tls_%0"

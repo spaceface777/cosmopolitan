@@ -128,6 +128,28 @@ static void __tls_xnu_dtor(void *tp) {
   if (_weaken(__tls_foreign_dtor))
     _weaken(__tls_foreign_dtor)(tp);
 }
+
+char *__tls_read_tpidrro(void);
+
+// returns how libc/sysv/tlsasm.S can find our tib without trusting x28
+static textstartup char GetTlsMode(struct CosmoTib *tib) {
+  if (IsLinux() || IsFreebsd())
+    return TLS_FOREIGN_TPIDR;
+  if (IsWindows())
+    return TLS_FOREIGN_TEB;
+  if (!__tls_xnu_key)
+    return TLS_FOREIGN_NONE;  // ape loader is too old
+  char *tp = (char *)__adj_tls(tib);
+  if (__syslib->__pthread_getspecific(__tls_xnu_key - 1) != tp)
+    return TLS_FOREIGN_NONE;  // should never happen
+  // apple's pthread_getspecific() just reads from tpidrro_el0 and if
+  // it's possible for us to do that too then we avoid saving all the
+  // registers just to call a function
+  uintptr_t tsd = (uintptr_t)__tls_read_tpidrro() & -8;
+  if (tsd && *(char **)(tsd + __tls_index) == tp)
+    return TLS_FOREIGN_TSD;
+  return TLS_FOREIGN_TSDCALL;
+}
 #endif
 
 textstartup void __enable_tls(void) {
@@ -287,7 +309,7 @@ textstartup void __enable_tls(void) {
   if (IsWindows() && !IsAarch64())
     __tls_index = TlsAlloc();
 #ifdef __aarch64__
-  // reserve a pthread tsd slot, so cosmo_dlopen() can stop trusting x28
+  // reserve a pthread tsd slot, so we can stop trusting x28
   if (IsXnuSilicon() && __syslib->__version >= 11) {
     unsigned long key;
     if (!__syslib->__pthread_key_create(&key, __tls_xnu_dtor)) {
@@ -297,6 +319,10 @@ textstartup void __enable_tls(void) {
   }
 #endif
   __set_tls(tib);
+#ifdef __aarch64__
+  // assembly code may use x28 from now on, e.g. constructors and main()
+  __atomic_store_n(&__tls_foreign, GetTlsMode(tib), __ATOMIC_RELEASE);
+#endif
 
   // we are now allowed to use tls
   __tls_enabled_set(true);
