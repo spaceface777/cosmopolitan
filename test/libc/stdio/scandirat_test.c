@@ -22,7 +22,9 @@
 #include "libc/errno.h"
 #include "libc/intrin/kprintf.h"
 #include "libc/mem/mem.h"
+#include "libc/runtime/runtime.h"
 #include "libc/stdio/stdio.h"
+#include "libc/str/str.h"
 #include "libc/sysv/consts/at.h"
 #include "libc/sysv/consts/dt.h"
 #include "libc/testlib/testlib.h"
@@ -117,4 +119,34 @@ TEST(scandir, huge) {
   while (n)
     free(list[--n]);
   free(list);
+}
+
+// on windows, scandir() creates threads that read the directory ahead of
+// us. they must neither free their shared memory twice, nor look at the
+// environment, which programs like make replace in order to spawn
+TEST(scandir, readaheadThreadsLeaveMemoryAlone) {
+  char name[8];
+  for (int i = 0; i < 64; ++i) {
+    sprintf(name, "%07d", i);
+    touch(name, 0644);
+  }
+  size_t n = 0;
+  while (environ[n])
+    ++n;
+  size_t bytes = (n + 1) * sizeof(char *);
+  char **old = environ;
+  for (int i = 0; i < 100; ++i) {
+    char **copy = malloc(bytes);
+    ASSERT_NE(NULL, copy);
+    environ = memcpy(copy, old, bytes);
+    struct dirent **list;
+    int m = scandir(".", &list, NULL, alphasort);
+    environ = old;
+    memset(copy, 1, bytes);
+    free(copy);
+    ASSERT_EQ(64 + 2, m);
+    while (m)
+      free(list[--m]);
+    free(list);
+  }
 }
