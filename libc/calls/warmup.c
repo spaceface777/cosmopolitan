@@ -80,6 +80,7 @@ ABI static uint32_t cosmo_warmup_directory_worker(void *arg) {
   SetThreadPriority(GetCurrentThread(), kNtThreadPriorityIdle);
   struct Crawler *crawler = arg;
   for (;;) {
+    bool islast = false;
     struct Dir *dir = 0;
     pthread_mutex_lock(&crawler->lock);
     if (crawler->queue) {
@@ -87,11 +88,11 @@ ABI static uint32_t cosmo_warmup_directory_worker(void *arg) {
       crawler->queue = dir->next;
       --crawler->entries;
     } else {
-      --crawler->threads;
+      islast = !--crawler->threads;
     }
     pthread_mutex_unlock(&crawler->lock);
     if (!dir) {
-      if (!crawler->threads)
+      if (islast)
         Free(crawler);
       for (int i = 0; i < ARRAYLEN(tls.tib_events); ++i)
         if (tls.tib_events[i])

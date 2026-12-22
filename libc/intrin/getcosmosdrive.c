@@ -21,6 +21,7 @@
 #include "libc/intrin/getenv.h"
 #include "libc/nt/process.h"
 #include "libc/runtime/runtime.h"
+#include "libc/thread/tls.h"
 
 /**
  * Returns root drive letter on Windows.
@@ -50,7 +51,9 @@ textwindows char __getcosmosdrive(void) {
   uint32_t n;
   struct Env e;
   char16_t b[3];
-  if (environ)
+  // the threads that our runtime creates mustn't look at environ, since
+  // the program may change it at any time, e.g. make swaps it to spawn
+  if (environ && __get_tls_win32()->tib_pthread)
     if ((p = (e = __getenv(environ, "COSMOSDRIVE")).s))
       if (isalpha(p[0]) && p[1] == ':' && !p[2])
         return p[0];
