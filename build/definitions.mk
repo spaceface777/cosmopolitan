@@ -91,7 +91,10 @@ DEFAULT_COPTS ?=							\
 	-fstrict-overflow						\
 	-fno-semantic-interposition
 
-ifneq ($(TLSCC),)
+# The modes for Linux and BSD only use %fs and the red zone (config.mk). This
+# isn't a question of TLSCC, which is also empty if the compiler calls the TLS
+# helpers by itself.
+ifeq ($(filter optlinux x86_64-optlinux tinylinux x86_64-tinylinux tinylinuxbsd,$(MODE)),)
 ifeq ($(ARCH), x86_64)
 # Microsoft says "[a]ny memory below the stack beyond the red zone
 # [note: Windows defines the x64 red zone size as 0] is considered
