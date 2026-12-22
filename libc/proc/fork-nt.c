@@ -522,17 +522,6 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   ok = ok && sys_fork_nt_image(procinfo.hProcess);
 #endif
 
-  // copy memory manager maps
-  for (struct MapSlab *slab =
-           atomic_load_explicit(&__maps.slabs, memory_order_acquire);
-       slab->next;  // exclude __maps.slab1 which is static memory
-       slab = slab->next) {
-    ok = ok && !!VirtualAllocEx(procinfo.hProcess, slab, MAPS_SLAB_SIZE,
-                                kNtMemReserve | kNtMemCommit, kNtPageReadwrite);
-    ok = ok &&
-         !!WriteProcessMemory(procinfo.hProcess, slab, slab, MAPS_SLAB_SIZE, 0);
-  }
-
   // copy placeholder reservations
   char *sp = sys_fork_nt_sp();
   ok = ok && sys_fork_nt_placed(procinfo.hProcess, sp);
@@ -604,6 +593,27 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
       ok = ok && !!VirtualProtect(map->addr, map->size, parent_old_protect,
                                   &parent_old_protect);
   }
+
+  // copy the memory of __maps_balloc()
+  //
+  // this must come last. our signal worker still runs, and allocates an
+  // nsync waiter if it needs to wait for one of the locks we hold. since
+  // allocations are only added, slabs that are copied after everything
+  // else have whatever the child's pointers refer to. in the other order
+  // the child could have a waiter that its slab doesn't know about, whose
+  // memory it'd then allocate a second time
+  struct MapSlab *slabs =
+      atomic_load_explicit(&__maps.slabs, memory_order_acquire);
+  for (struct MapSlab *slab = slabs; slab; slab = slab->next) {
+    if (slab->next)  // __maps.slab1 is static memory
+      ok = ok &&
+           !!VirtualAllocEx(procinfo.hProcess, slab, MAPS_SLAB_SIZE,
+                            kNtMemReserve | kNtMemCommit, kNtPageReadwrite);
+    ok = ok &&
+         !!WriteProcessMemory(procinfo.hProcess, slab, slab, MAPS_SLAB_SIZE, 0);
+  }
+  ok = ok && !!WriteProcessMemory(procinfo.hProcess, &__maps.slabs, &slabs,
+                                  sizeof(slabs), 0);
 
   // set process loose
 #ifdef __aarch64__
