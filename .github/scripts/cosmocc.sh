@@ -49,7 +49,7 @@ cosmo() {
 # it gives them, and those it runs from build/bootstrap: boot_targets lists their targets, and
 # boot_tools DIR copies them, once built, into DIR under those names
 BOOT_APE="ar cp rm gzip echo chmod touch mkdir package compile"
-BOOT_ELF="zipobj zipcopy pecheck objbincopy fixupobj mkdeps elf2pe"
+BOOT_ELF="zipobj zipcopy pecheck objbincopy fixupobj mkdeps elf2pe cocmd"
 boot_targets() {
   echo o/$ARCH/third_party/make/make
   for t in $BOOT_APE $BOOT_ELF; do echo o/$ARCH/tool/build/$t; done
