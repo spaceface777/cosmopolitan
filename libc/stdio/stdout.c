@@ -35,10 +35,9 @@ static FILE __stdout = {
 
     // Unlike other C libraries we don't bother calling fstat() to check
     // if stdio is a character device and we instead choose to always
-    // line buffer it. We need it because there's no way to use the
-    // unbuffer command on a statically linked binary. This still goes
-    // fast. We value latency more than throughput, and stdio isn't the
-    // best api when the goal is throughput.
+    // line buffer it. This still goes fast. We value latency more than
+    // throughput, and stdio isn't the best api when the goal is
+    // throughput. stdbuf -oB asks for it (see __stdio_stdbuf)
     .bufmode = _IOLBF,
 };
 
@@ -48,5 +47,6 @@ static FILE __stdout = {
 FILE *stdout = &__stdout;
 
 __attribute__((__constructor__(60))) static textstartup void stdout_init(void) {
+  __stdio_stdbuf(stdout, "_STDBUF_O");
   dll_make_last(&__stdio.files, &__stdout.elem);
 }

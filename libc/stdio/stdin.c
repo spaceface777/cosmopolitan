@@ -47,5 +47,6 @@ __attribute__((__constructor__(60))) static textstartup void stdin_init(void) {
   struct stat st;
   if (fstat(STDIN_FILENO, &st) || S_ISCHR(st.st_mode))
     stdin->bufmode = _IONBF;
+  __stdio_stdbuf(stdin, "_STDBUF_I");
   dll_make_last(&__stdio.files, &__stdin.elem);
 }

@@ -35,5 +35,6 @@ static FILE __stderr = {
 FILE *stderr = &__stderr;
 
 __attribute__((__constructor__(60))) static textstartup void stderr_init(void) {
+  __stdio_stdbuf(stderr, "_STDBUF_E");
   dll_make_last(&__stdio.files, &__stderr.elem);
 }
