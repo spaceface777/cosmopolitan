@@ -58,7 +58,6 @@ textwindows dontinstrument static uint32_t __itimer_worker(void *arg) {
       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NOFORK);
   __maps_unlock();
   for (;;) {
-    bool dosignal = false;
     struct timeval now, waituntil;
     __itimer_lock();
     now = timeval_real();
@@ -70,21 +69,19 @@ textwindows dontinstrument static uint32_t __itimer_worker(void *arg) {
       } else {
         if (timeval_iszero(__itimer.it.it_interval)) {
           __itimer.it.it_value = timeval_zero;
-          waituntil = timeval_max;
         } else {
           do {
             __itimer.it.it_value =
                 timeval_add(__itimer.it.it_value, __itimer.it.it_interval);
           } while (timeval_cmp(now, __itimer.it.it_value) > 0);
-          waituntil = __itimer.it.it_value;
         }
-        dosignal = true;
+        __itimer_unlock();
+        __sig_generate(SIGALRM, SI_TIMER);
+        continue;  // since the program may have set the timer meanwhile
       }
     }
-    __itimer_unlock();
-    if (dosignal)
-      __sig_generate(SIGALRM, SI_TIMER);
-    __itimer_lock();
+    // we must hold the lock from when we looked at the timer until we
+    // sleep. otherwise setitimer() could signal us before we're waiting
     struct timespec deadline = timeval_totimespec(waituntil);
     pthread_cond_timedwait(&__itimer.cond, &__itimer.lock, &deadline);
     __itimer_unlock();
