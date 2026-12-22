@@ -28,13 +28,16 @@ esac
 # getcwd() names it (/C/..., which fchdir_test compares). make runs with the backup and restore
 # privileges disabled, which Git Bash enables (noprivs.ps1). Git Bash mustn't rewrite /c/...
 # arguments into C:/..., which make reads as rules
-tmp= run=
+tmp= run= shell=
 if [ "$(uname -o 2>/dev/null)" = Msys ]; then
   mkdir -p /c/tmp
   m=$(cygpath -m "$LOCALAPPDATA")/Temp/selfhost
   tmp=/${m%%:*}${m#*:}
   mkdir -p "$tmp"
   export MSYS_NO_PATHCONV=1
+  # Without a console, as here, this tree starts programs detached (creationflags-nt.c). The
+  # prebuilt cocmd is older: what it then starts would get a new console, and fails (status 159)
+  shell=o/ci/boot/bin/cocmd
   run="powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/noprivs.ps1"
 fi
 # the tree's own make and build tools: from the build job (o/ci/boot-ARCH.tar), built on
@@ -54,7 +57,7 @@ fi
 env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS V=0 $run "$B/make" -j"$NPROC" -k \
   COSMOCC="$BOOT" BOOTSTRAP="$B" TOOLCHAIN="$BOOT/bin/$ARCH-linux-cosmo-" CONFIG_TARGET_ARCH= \
   FIXUPOBJ="$B/fixupobj" MKDEPS="$B/mkdeps" ELF2PE="$B/elf2pe" TLSCC= EMULATE= m=$ARCH \
-  ${tmp:+TMPDIR="$tmp"} ${SELFHOST_TARGET:-o/$ARCH/test} >o/ci/selfhost.log 2>&1
+  ${tmp:+TMPDIR="$tmp"} ${shell:+SHELL="$shell"} ${SELFHOST_TARGET:-o/$ARCH/test} >o/ci/selfhost.log 2>&1
 rc=$?
 fail=$(grep -oE "\`make MODE=$ARCH [^\`]*\` exited with [0-9]+" o/ci/selfhost.log |
   sed -E 's/^`make MODE=[^ ]+ (-j[0-9]+ )?//; s/` exited with / rc=/' | LC_ALL=C sort -u)
