@@ -6,7 +6,7 @@
 # own installer, which also checks that it compiles a program here.
 # Its compilers find the thread pointer as tlscc would make them (TLSCC=), and the tests run on
 # this machine and not in blink or qemu (EMULATE=).
-COSMOCC_RELEASE=2026.12.04-66
+COSMOCC_RELEASE=2026.12.22-110
 BOOT=${BOOT:-$HOME/cosmocc-$COSMOCC_RELEASE}
 if [ ! -x "$BOOT/bin/make" ]; then
   # the CPU's archive: on Windows on ARM, Git Bash is an x64 program, and only the system's name
@@ -23,9 +23,9 @@ if [ ! -x "$BOOT/bin/make" ]; then
   done
   if command -v sha256sum >/dev/null; then s=sha256sum; else s="shasum -a 256"; fi
   grep -E " ($a|bsdtar|install\.sh|install\.ps1)\$" >"$d/SHA256SUMS" <<'EOF'
-b3cd0762618142c2954014c42ca41096a9638f6e9cf2b1d38e6e7b82bef8d2a2  cosmocc-gcc-amd64.tar.xz
-fb880cd210942096c6554a8a17743d74717ef1dc40f770399053787525603dbe  cosmocc-gcc-arm64.tar.xz
-20289d0dac020175ad83eef36552e55e557335f1201b5ac1d0bb7ca77e7cc893  bsdtar
+bf0fe64ab09336a11966745d6928dd7f311e72b02a6c04eccdfc0b66f4f61475  cosmocc-gcc-amd64.tar.xz
+0a60c7f048ae6e089e3c98957b13456e5420d5a2640825211aa6de72e8b48e3f  cosmocc-gcc-arm64.tar.xz
+391092e87ae88530e5a1921eee6334b6c05368a644f41a0d1c881a1eec7340b3  bsdtar
 7bd7f66c32cefd5f7137a635e99f5b88669f3d975db1918de5b8cddb73ad873a  install.sh
 824bcea4e5767f998d9df6f1c4834d905ec00502fd4828026632895ecd3c6dfe  install.ps1
 EOF
