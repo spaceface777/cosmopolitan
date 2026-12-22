@@ -131,6 +131,23 @@ static void __tls_xnu_dtor(void *tp) {
 
 char *__tls_read_tpidrro(void);
 
+// gets apple's pthread key functions from ape loaders older than v11,
+// which don't pass them to us, although every one of them has dlsym()
+static textstartup bool GetKeyFunctions(void) {
+  static struct Syslib lib;
+  if (__syslib->__version >= 11)
+    return true;
+  memcpy(&lib, __syslib, offsetof(struct Syslib, __pthread_key_create));
+  void *self = (void *)-2;  // RTLD_DEFAULT
+  if (!(lib.__pthread_key_create = lib.__dlsym(self, "pthread_key_create")) ||
+      !(lib.__pthread_key_delete = lib.__dlsym(self, "pthread_key_delete")) ||
+      !(lib.__pthread_getspecific = lib.__dlsym(self, "pthread_getspecific")) ||
+      !(lib.__pthread_setspecific = lib.__dlsym(self, "pthread_setspecific")))
+    return false;
+  __syslib = &lib;
+  return true;
+}
+
 // returns how libc/sysv/tlsasm.S can find our tib without trusting x28
 static textstartup char GetTlsMode(struct CosmoTib *tib) {
   if (IsLinux() || IsFreebsd())
@@ -138,7 +155,7 @@ static textstartup char GetTlsMode(struct CosmoTib *tib) {
   if (IsWindows())
     return TLS_FOREIGN_TEB;
   if (!__tls_xnu_key)
-    return TLS_FOREIGN_NONE;  // ape loader is too old
+    return TLS_FOREIGN_NONE;  // out of keys
   char *tp = (char *)__adj_tls(tib);
   if (__syslib->__pthread_getspecific(__tls_xnu_key - 1) != tp)
     return TLS_FOREIGN_NONE;  // should never happen
@@ -310,7 +327,7 @@ textstartup void __enable_tls(void) {
     __tls_index = TlsAlloc();
 #ifdef __aarch64__
   // reserve a pthread tsd slot, so we can stop trusting x28
-  if (IsXnuSilicon() && __syslib->__version >= 11) {
+  if (IsXnuSilicon() && GetKeyFunctions()) {
     unsigned long key;
     if (!__syslib->__pthread_key_create(&key, __tls_xnu_dtor)) {
       __tls_index = key * sizeof(void *);

@@ -1138,8 +1138,8 @@ void *cosmo_dlopen(const char *path, int mode) {
     res = dlopen_nt(path, mode);
 #ifdef __aarch64__
   } else if (IsXnuSilicon()) {
-    if (__syslib->__version < 11) {
-      dlerror_set("you need to recompile the latest ape-m1.c loader");
+    if (!__tls_xnu_key) {
+      dlerror_set("no pthread key for our thread local storage");
       res = 0;
     } else {
       res = dlopen_silicon(path, mode);
