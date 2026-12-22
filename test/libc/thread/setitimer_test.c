@@ -109,3 +109,24 @@ TEST(setitimer, notInheritedAcrossFork) {
   EXITS(0);
   ASSERT_SYS(0, 0, setitimer(ITIMER_REAL, &disarm, 0));
 }
+
+void OnRearm(int sig) {
+  gotsig = sig;
+}
+
+// on windows, a timer that was set while the one before was still being
+// delivered could get lost
+TEST(setitimer, setAgainRightAfterDelivery) {
+  struct itimerval it = {{0, 0}, {0, 1000}};
+  struct sigaction sa = {.sa_handler = OnRearm};
+  sigaction(SIGALRM, &sa, 0);
+  for (int i = 0; i < 100; ++i) {
+    gotsig = 0;
+    struct timespec deadline =
+        timespec_add(timespec_mono(), timespec_fromseconds(10));
+    ASSERT_EQ(0, setitimer(ITIMER_REAL, &it, 0));
+    while (!gotsig)
+      ASSERT_LT(timespec_cmp(timespec_mono(), deadline), 0);
+  }
+  ASSERT_NE(SIG_ERR, signal(SIGALRM, SIG_DFL));
+}
