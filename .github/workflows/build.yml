@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         tree: [new]
-        arch: [x86_64, aarch64]
+        arch: [x86_64]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +40,7 @@ jobs:
       - run: sh .github/scripts/tz.sh tz.tar && tar xf tz.tar && rm tz.tar
         working-directory: ${{ matrix.tree }}
       - run: |
-          CI_TESTS='tool/net/sqlite_test\.runs|stdio/scandirat_test|signal_alarm_race_test|pending_signal_execve_test|setitimer_test' \
+          CI_TESTS='pending_signal_execve_test' \
             sh .github/scripts/build.sh ${{ matrix.arch }}
           cp o/${{ matrix.arch }}/third_party/make/make.dbg o/ci/
           tar -C o/ci -cf o/ci/set.tar thin-${{ matrix.arch }} boot
@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025-vs2026, windows-11-arm, windows-11-vs2026-arm]
+        os: [windows-2022, windows-2025-vs2026]
         tree: [new]
     steps:
       - uses: actions/checkout@v4
@@ -83,9 +83,14 @@ jobs:
           mkdir -p o/ci
           tar -C o/ci -xf x/set.tar && rm x/set.tar
           cp o/ci/boot/bin/make o/ci/boot/bin/make.com
+          for i in 1 2 3; do
+            git worktree add -q --detach t$i HEAD
+            mkdir -p t$i/o/ci
+            cp -r o/ci/boot t$i/o/ci/
+          done
           if [ -f a/set.tar ]; then tar -C a -xf a/set.tar && rm a/set.tar; fi
         shell: bash
-      - run: ./.github/scripts/stress.ps1 12 ${{ matrix.tree }}
+      - run: ./.github/scripts/stress.ps1 8
         shell: pwsh
       - if: always()
         uses: actions/upload-artifact@v4

@@ -14,6 +14,7 @@
 // PERFORMANCE OF THIS SOFTWARE.
 
 #include <cosmo.h>
+#include "libc/intrin/kprintf.h"
 #include <signal.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -33,8 +34,10 @@ int main(int argc, char* argv[]) {
     signal(SIGUSR1, onsig);
     sigemptyset(&ss);
     sigsuspend(&ss);
-    if (gotsig != SIGUSR1)
+    if (gotsig != SIGUSR1) {
+      kprintf("@@ gotsig %d\n", gotsig);
       return 2;
+    }
   } else {
     int child;
     if ((child = fork()) == -1)
@@ -53,7 +56,9 @@ int main(int argc, char* argv[]) {
     int ws;
     if (wait(&ws) != child)
       return 4;
-    if (ws)
+    if (ws) {
+      kprintf("@@ ws %#x\n", ws);
       return 5;
+    }
   }
 }
