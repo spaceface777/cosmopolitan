@@ -821,6 +821,45 @@ forceinline void __sig_reguard(void *page) {
                          kNtPageReadwrite | kNtPageGuard, &old_protect);
 }
 
+// DIAGNOSTIC (not for merging): says where a fatal crash happened
+textwindows dontinline static void __sig_report(struct SignalFrame *sf) {
+  struct CosmoTib *tib = __get_tls_win32();
+  kprintf("\n@@ crash %G code %#x addr %#lx base %#lx tid %d tib %#lx mask %#lx "
+          "flags %#lx prog %s\n",
+          sf->si.si_signo, sf->si.si_errno, (long)sf->si.si_addr,
+          (long)__executable_start, GetCurrentThreadId(), (long)tib,
+          (long)atomic_load(&tib->tib_sigmask), (long)tib->tib_flags,
+          program_invocation_name);
+#ifdef __x86_64__
+  long *g = (long *)sf->ctx.uc_mcontext.gregs;
+  kprintf("@@ rip %#lx rsp %#lx rbp %#lx rax %#lx rbx %#lx rcx %#lx rdx %#lx "
+          "rsi %#lx rdi %#lx\n",
+          g[REG_RIP], g[REG_RSP], g[REG_RBP], g[REG_RAX], g[REG_RBX],
+          g[REG_RCX], g[REG_RDX], g[REG_RSI], g[REG_RDI]);
+  kprintf("@@ r8 %#lx r9 %#lx r10 %#lx r11 %#lx r12 %#lx r13 %#lx r14 %#lx "
+          "r15 %#lx efl %#lx\n",
+          g[REG_R8], g[REG_R9], g[REG_R10], g[REG_R11], g[REG_R12], g[REG_R13],
+          g[REG_R14], g[REG_R15], g[REG_EFL]);
+  if (!kisdangerous((void *)g[REG_RIP]))
+    kprintf("@@ code %#.32hhs\n", (char *)g[REG_RIP]);
+  long *sp = (long *)(g[REG_RSP] & -8);
+  for (int i = 0; i < 48 && !kisdangerous(sp + i); ++i)
+    if ((long)__executable_start <= sp[i] && sp[i] < (long)_end)
+      kprintf("@@ stack+%d %#lx\n", i * 8, sp[i]);
+  kprintf("@@ backtrace %s\n",
+          DescribeBacktrace((struct StackFrame *)g[REG_RBP]));
+#else
+  kprintf("@@ pc %#lx sp %#lx lr %#lx x18 %#lx x28 %#lx\n",
+          (long)sf->ctx.uc_mcontext.pc, (long)sf->ctx.uc_mcontext.sp,
+          (long)sf->ctx.uc_mcontext.regs[30],
+          (long)sf->ctx.uc_mcontext.regs[18],
+          (long)sf->ctx.uc_mcontext.regs[28]);
+  kprintf("@@ backtrace %s\n",
+          DescribeBacktrace(
+              (struct StackFrame *)sf->ctx.uc_mcontext.regs[29]));
+#endif
+}
+
 // trampoline for calling signal handler when system reports crash
 textwindows static void __sig_unmaskable(struct SignalFrame *sf) {
 
@@ -845,8 +884,10 @@ textwindows static void __sig_unmaskable(struct SignalFrame *sf) {
   // kills process if the user did not specify a handler for this signal
   // we also don't allow unmaskable signals to be ignored by the program
   if (sf->rva == (intptr_t)SIG_DFL ||  //
-      sf->rva == (intptr_t)SIG_IGN)
+      sf->rva == (intptr_t)SIG_IGN) {
+    __sig_report(sf);
     __sig_death(sf->si.si_signo, "uncaught ");
+  }
 
   // we kill the process if this thread's signal mask blocks this signal
   // then we block some extra signals while executing the signal handler
@@ -856,8 +897,10 @@ textwindows static void __sig_unmaskable(struct SignalFrame *sf) {
   if (!(sf->flags & SA_NODEFER))
     blocksigs |= 1ull << (sf->si.si_signo - 1);
   sf->ctx.uc_sigmask = atomic_fetch_or(&tib->tib_sigmask, blocksigs);
-  if (sf->ctx.uc_sigmask & (1ull << (sf->si.si_signo - 1)))
+  if (sf->ctx.uc_sigmask & (1ull << (sf->si.si_signo - 1))) {
+    __sig_report(sf);
     __sig_death(sf->si.si_signo, "masked ");
+  }
 
   // this will restore the guard page if the user is using a sigaltstack
   if (sf->si.si_errno == kNtStatusGuardPageViolation)

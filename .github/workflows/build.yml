@@ -1,5 +1,5 @@
-# Compares how often a few x86-64 tests fail on Windows between the old base and the rebase.
-# A temporary replacement of the build workflow on this branch only.
+# Compares how often a few tests fail on Windows between the old base and the rebase, and says
+# where they crash. A temporary replacement of the build workflow on this branch only.
 name: build
 
 on:
@@ -14,52 +14,82 @@ permissions:
   actions: read
 
 jobs:
-  old:
-    runs-on: ubuntu-24.04
+  build:
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [old, new]
+        arch: [x86_64, aarch64]
     steps:
       - uses: actions/checkout@v4
         with:
+          path: new
+      - if: matrix.tree == 'old'
+        uses: actions/checkout@v4
+        with:
           ref: bcdccfcededdbaccfebb1aca0972a5302c08aa66
+          path: old
+      # sig.c is the same in both but for the crash report
+      - if: matrix.tree == 'old'
+        run: cp ../new/libc/intrin/sig.c libc/intrin/sig.c && python3 -I ../new/.github/scripts/oldrelease.py
+        working-directory: old
       - run: sh .github/scripts/binfmt.sh
+        working-directory: ${{ matrix.tree }}
       - run: sh .github/scripts/tz.sh tz.tar && tar xf tz.tar && rm tz.tar
-      - run: CI_TESTS='tool/net/sqlite_test\.runs|stdio/scandirat_test|signal_alarm_race_test' sh .github/scripts/build.sh x86_64
+        working-directory: ${{ matrix.tree }}
+      - run: |
+          CI_TESTS='tool/net/sqlite_test\.runs|stdio/scandirat_test|signal_alarm_race_test|pending_signal_execve_test' \
+            sh .github/scripts/build.sh ${{ matrix.arch }}
+          cp o/${{ matrix.arch }}/third_party/make/make.dbg o/ci/
+          tar -C o/ci -cf o/ci/set.tar thin-${{ matrix.arch }} boot
+        working-directory: ${{ matrix.tree }}
       - uses: actions/upload-artifact@v4
         with:
-          name: old
-          path: o/ci/thin-x86_64.tar
+          name: ${{ matrix.tree }}-${{ matrix.arch }}
+          path: ${{ matrix.tree }}/o/ci/set.tar
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sym-${{ matrix.tree }}-${{ matrix.arch }}
+          path: |
+            ${{ matrix.tree }}/o/ci/dbg-${{ matrix.arch }}.tar
+            ${{ matrix.tree }}/o/ci/make.dbg
           retention-days: 3
 
   stress:
-    needs: old
+    needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025-vs2026, windows-11-arm, windows-11-vs2026-arm]
-        build: [old, new]
+        tree: [old, new]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          sparse-checkout: .github
-      - if: matrix.build == 'old'
+          name: ${{ matrix.tree }}-x86_64
+          path: x
+      - if: contains(matrix.os, 'arm')
         uses: actions/download-artifact@v4
         with:
-          name: old
-      - if: matrix.build == 'new'
-        uses: actions/download-artifact@v4
-        with:
-          name: thin-x86_64
-          run-id: 51094739890
-          github-token: ${{ github.token }}
-      - run: tar xf thin-x86_64.tar
+          name: ${{ matrix.tree }}-aarch64
+          path: a
+      - run: |
+          uname -a; uname -m; env | grep PROCESSOR || :
+          mkdir -p o/ci
+          tar -C o/ci -xf x/set.tar && rm x/set.tar
+          cp o/ci/boot/bin/make o/ci/boot/bin/make.com
+          if [ -f a/set.tar ]; then tar -C a -xf a/set.tar && rm a/set.tar; fi
         shell: bash
-      - run: ./.github/scripts/stress.ps1 thin-x86_64 14
+      - run: ./.github/scripts/stress.ps1 14 ${{ matrix.tree }}
         shell: pwsh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stress-${{ matrix.os }}-${{ matrix.build }}
+          name: stress-${{ matrix.os }}-${{ matrix.tree }}
           path: stress
           retention-days: 7
