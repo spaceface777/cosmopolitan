@@ -1,69 +1,65 @@
+# Compares how often a few x86-64 tests fail on Windows between the old base and the rebase.
+# A temporary replacement of the build workflow on this branch only.
 name: build
 
-env:
-  COSMOCC_VERSION: 3.9.2
-
 on:
-  push:
-    branches:
-      - "master"
-      - "flake"
-  pull_request:
-    branches:
-      - "master"
-
-  # run workflow manually from the Actions tab
   workflow_dispatch:
 
+concurrency:
+  group: stress-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
 jobs:
-  matrix_on_mode:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        mode: ["", rel]
+  old:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          # Full checkout needed for git-restore-mtime-bare.
-          fetch-depth: 0
-
-      # TODO(jart): fork this action.
-      - uses: chetan/git-restore-mtime-action@v2
-
-      - uses: actions/cache/restore@v4
-        id: cache
+          ref: bcdccfcededdbaccfebb1aca0972a5302c08aa66
+      - run: sh .github/scripts/binfmt.sh
+      - run: sh .github/scripts/tz.sh tz.tar && tar xf tz.tar && rm tz.tar
+      - run: CI_TESTS='tool/net/sqlite_test\.runs|stdio/scandirat_test|signal_alarm_race_test' sh .github/scripts/build.sh x86_64
+      - uses: actions/upload-artifact@v4
         with:
-          path: |
-            .cosmocc
-            o
-          key: ${{ env.COSMOCC_VERSION }}-${{ matrix.mode }}-${{ github.sha }}
-          restore-keys: |
-            ${{ env.COSMOCC_VERSION }}-${{ matrix.mode }}-
-            ${{ env.COSMOCC_VERSION }}-
+          name: old
+          path: o/ci/thin-x86_64.tar
+          retention-days: 3
 
-      - name: Restore mtimes
-        if: steps.cache.outputs.cache-hit == 'true'
-        run: |
-          while read mtime file; do
-            [ -f "$file" ] && touch -d "@$mtime" "$file"
-          done < o/.mtimes
-
-      - name: support ape bins 1
-        run: sudo cp -a build/bootstrap/ape.elf /usr/bin/ape
-
-      - name: support ape bins 2
-        run: sudo sh -c "echo ':APE:M::MZqFpD::/usr/bin/ape:' >/proc/sys/fs/binfmt_misc/register"
-
-      - name: make matrix
-        run: V=0 make -j2 MODE=${{ matrix.mode }}
-
-      - name: Save mtimes
-        run: |
-          find o -type f -exec stat -c "%Y %n" {} \; > o/.mtimes
-
-      - uses: actions/cache/save@v4
+  stress:
+    needs: old
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025-vs2026, windows-11-arm, windows-11-vs2026-arm]
+        build: [old, new]
+    steps:
+      - uses: actions/checkout@v4
         with:
-          path: |
-            .cosmocc
-            o
-          key: ${{ env.COSMOCC_VERSION }}-${{ matrix.mode }}-${{ github.sha }}
+          sparse-checkout: .github
+      - if: matrix.build == 'old'
+        uses: actions/download-artifact@v4
+        with:
+          name: old
+      - if: matrix.build == 'new'
+        uses: actions/download-artifact@v4
+        with:
+          name: thin-x86_64
+          run-id: 51094739890
+          github-token: ${{ github.token }}
+      - run: tar xf thin-x86_64.tar
+        shell: bash
+      - run: ./.github/scripts/stress.ps1 thin-x86_64 14
+        shell: pwsh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-${{ matrix.os }}-${{ matrix.build }}
+          path: stress
+          retention-days: 7
