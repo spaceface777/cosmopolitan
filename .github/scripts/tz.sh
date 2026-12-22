@@ -7,6 +7,7 @@ V=2026f
 CODE=5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6
 DATA=01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d
 OUT=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+S=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d)
 cd "$T"
 curl -fsSL -o code.tgz "https://data.iana.org/time-zones/releases/tzcode$V.tar.gz"
@@ -28,4 +29,5 @@ cp -RL tz/out o/usr/share/zoneinfo  # links as files: zip entries can't link
   sed -e 's/^/\t/' -e '$!s/$/ \\/' list
 } >o/third_party/tz/zoneinfo.mk
 sed 's/.*/__static_yoink("&");/' list >o/third_party/tz/zoneinfo.inc
-tar -C o -cf "$OUT" usr third_party
+bash "$S/toolchain.sh" o/o/toolchain  # o/toolchain in the tree, for cosmocc.sh
+tar -C o -cf "$OUT" usr third_party o

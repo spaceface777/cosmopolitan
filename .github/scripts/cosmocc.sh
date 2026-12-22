@@ -6,7 +6,7 @@
 # own installer, which also checks that it compiles a program here.
 # Its compilers find the thread pointer as tlscc would make them (TLSCC=), and the tests run on
 # this machine and not in blink or qemu (EMULATE=).
-COSMOCC_RELEASE=2026.12.04-66
+COSMOCC_RELEASE=2026.12.22-104  # not a release: toolchain.sh, unpacked from tz.tar
 BOOT=${BOOT:-$HOME/cosmocc-$COSMOCC_RELEASE}
 if [ ! -x "$BOOT/bin/make" ]; then
   # the CPU's archive: on Windows on ARM, Git Bash is an x64 program
@@ -17,17 +17,10 @@ if [ ! -x "$BOOT/bin/make" ]; then
   d=$HOME/cosmocc-dl
   mkdir -p "$d"
   for f in $a bsdtar install.sh install.ps1; do
-    curl -fsSL --retry 3 -o "$d/$f" \
-      "https://github.com/spaceface777/cosmocc-build/releases/download/$COSMOCC_RELEASE/$f"
+    cp "o/toolchain/$f" "$d/$f"
   done
   if command -v sha256sum >/dev/null; then s=sha256sum; else s="shasum -a 256"; fi
-  grep -E " ($a|bsdtar|install\.sh|install\.ps1)\$" >"$d/SHA256SUMS" <<'EOF'
-b3cd0762618142c2954014c42ca41096a9638f6e9cf2b1d38e6e7b82bef8d2a2  cosmocc-gcc-amd64.tar.xz
-fb880cd210942096c6554a8a17743d74717ef1dc40f770399053787525603dbe  cosmocc-gcc-arm64.tar.xz
-20289d0dac020175ad83eef36552e55e557335f1201b5ac1d0bb7ca77e7cc893  bsdtar
-7bd7f66c32cefd5f7137a635e99f5b88669f3d975db1918de5b8cddb73ad873a  install.sh
-824bcea4e5767f998d9df6f1c4834d905ec00502fd4828026632895ecd3c6dfe  install.ps1
-EOF
+  grep -E " [ *]?($a|bsdtar|install\.sh|install\.ps1)\$" o/toolchain/SHA256SUMS >"$d/SHA256SUMS"
   (cd "$d" && $s -c SHA256SUMS) || { echo "cosmocc: checksum mismatch"; exit 1; }
   if [ "$(uname -o 2>/dev/null)" = Msys ]; then
     cp "$d/bsdtar" "$d/bsdtar.exe"
