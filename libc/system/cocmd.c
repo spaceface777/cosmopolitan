@@ -33,6 +33,7 @@
 #include "libc/macros.h"
 #include "libc/runtime/runtime.h"
 #include "libc/serialize.h"
+#include "libc/stdio/internal.h"
 #include "libc/stdio/stdio.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/lock.h"
@@ -697,7 +698,17 @@ static int Fake(int main(int, char **), bool wantexec) {
   }
   if (!pid) {
   RunProgram:
-    // TODO(jart): Maybe nuke stdio too?
+    // the program must find its streams empty, as if it were executed. in
+    // a child of system() and popen() they hold what the caller has read
+    // but not used, and what it has yet to write, which the caller does
+    if (_weaken(__stdio)) {
+      struct Dll *e, *files = _weaken(__stdio)->files;
+      for (e = dll_first(files); e; e = dll_next(files, e)) {
+        FILE *f = FILE_CONTAINER(e);
+        if (f->fd >= 0)
+          f->beg = f->end = f->state = 0;
+      }
+    }
     if (_weaken(optind)) {
       *_weaken(optind) = 1;
     }

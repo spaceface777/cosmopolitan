@@ -256,6 +256,32 @@ TEST(system, pipelineCanOutputToFile) {
   ASSERT_STREQ("HELLO\n", gc(xslurp("res", 0)));
 }
 
+TEST(system, builtinsDontUseOurBufferedOutput) {
+  char buf[32] = {0};
+  ASSERT_EQ(0, fflush(stdout));
+  CaptureStdout();
+  fputs("later", stdout);
+  ASSERT_EQ(0, GETEXITSTATUS(system("echo hello | tr a-z A-Z")));
+  ASSERT_EQ(0, fflush(stdout));
+  ASSERT_EQ(11, read(pipefd[0], buf, sizeof(buf) - 1));
+  ASSERT_STREQ("HELLO\nlater", buf);
+  RestoreStdout();
+}
+
+TEST(system, builtinsDontUseOurBufferedInput) {
+  int in;
+  char line[32];
+  ASSERT_NE(-1, (in = dup(0)));
+  ASSERT_EQ(0, xbarf("lines", "one\ntwo\n", 8));
+  ASSERT_NE(NULL, freopen("lines", "r", stdin));
+  ASSERT_STREQ("one\n", fgets(line, sizeof(line), stdin));
+  ASSERT_EQ(0, GETEXITSTATUS(system("echo hello | tr a-z A-Z >res")));
+  ASSERT_STREQ("HELLO\n", gc(xslurp("res", 0)));
+  ASSERT_STREQ("two\n", fgets(line, sizeof(line), stdin));
+  ASSERT_EQ(0, dup2(in, 0));
+  ASSERT_SYS(0, 0, close(in));
+}
+
 TEST(system, pipelineCanOutputBackToSelf) {
   char buf[16] = {0};
   CaptureStdout();
