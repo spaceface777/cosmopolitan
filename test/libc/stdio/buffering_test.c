@@ -21,10 +21,17 @@
 #include "libc/testlib/subprocess.h"
 #include "libc/testlib/testlib.h"
 
-// How the C library buffers streams: what stdbuf asks for.
+// How the C library buffers streams: stdout by line for a terminal and
+// fully otherwise, what stdbuf asks for, and freopen() onto a new file.
 
 void SetUpOnce(void) {
   testlib_enable_tmp_setup_teardown();
+}
+
+TEST(stdout, bufferedByLineForTerminalOnly) {
+  if (getenv("_STDBUF_O"))
+    return;  // run under stdbuf
+  ASSERT_EQ(__stdio_interactive(1) ? _IOLBF : _IOFBF, stdout->bufmode);
 }
 
 static FILE *Stdbuf(const char *value) {
