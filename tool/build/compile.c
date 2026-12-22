@@ -789,7 +789,8 @@ int Launch(void) {
     }
   }
   clock_gettime(CLOCK_MONOTONIC, &finish);
-  if (gotchld) {
+  // SIGCHLD may have been delivered only after wait4() returned
+  if (gotchld && GetTimespecMicros(finish) > GetTimespecMicros(signalled)) {
     us = GetTimespecMicros(finish) - GetTimespecMicros(signalled);
     if (us > 1000000) {
       appends(&output, "wut: compile needed ");
