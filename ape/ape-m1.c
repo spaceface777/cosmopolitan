@@ -822,7 +822,7 @@ static int OpenCopy(int fd) {
     return -1;
   /* $TMPDIR, as the APE prologue uses it (confstr() would cost 1 ms) */
   if (!(q = getenv("TMPDIR")) || !*q || strlen(q) > sizeof(path) - 64) return -1;
-  q = stpcpy(stpcpy(path, q), "/.ape-1.12-copy-");
+  q = stpcpy(stpcpy(path, q), "/.ape-1.50-copy-");
   q = Utoa(q, st.st_dev), *q++ = '-';
   Utoa(q, st.st_ino);
   GetCopyKey(&st, &key);
@@ -1535,7 +1535,7 @@ int main(int argc, char **argv, char **envp) {
     Emit("usage: ape   PROG [ARGV1,ARGV2,...]\n"
          "       ape - PROG [ARGV0,ARGV1,...]\n"
          "         PROG.ape [ARGV1,ARGV2,...]\n"
-         "actually portable executable loader silicon 1.10\n"
+         "actually portable executable loader silicon 1.50\n"
          "copyrighted 2026 justin alexander roberts tunney\n"
          "https://jart.dev/ape.html\n");
     _exit(1);
