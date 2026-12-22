@@ -314,7 +314,9 @@ int fork(void) {
     }
 
     // turn this optimization back on
-    __isthreaded = 0;
+    // unless foreign code, which is still loaded, may create threads
+    if (__isthreaded < 3)
+      __isthreaded = 0;
 
     // run user fork callbacks
     fork_child(ppid_win32, ppid_cosmo);

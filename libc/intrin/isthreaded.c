@@ -22,4 +22,5 @@
 // 0 means no threads
 // 1 means that raw threads have existed
 // 2 means that posix threads have existed
+// 3 means that foreign code may create threads (see cosmo_dlopen)
 __rarechange char __isthreaded;

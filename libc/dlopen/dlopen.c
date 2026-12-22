@@ -1149,6 +1149,10 @@ static void *dlopen_silicon(const char *path, int mode) {
  */
 void *cosmo_dlopen(const char *path, int mode) {
   void *res;
+  // the library may create threads that call us back, so activate our
+  // locks, like pthread_create() does, before any of its code can run
+  if (__isthreaded < 3)
+    __isthreaded = 3;
   BLOCK_SIGNALS;
   BLOCK_CANCELATION;
   if (IsWindows()) {
