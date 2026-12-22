@@ -9,9 +9,10 @@
 COSMOCC_RELEASE=2026.12.22-run51097750460  # not a release: toolchain.sh, unpacked from tz.tar
 BOOT=${BOOT:-$HOME/cosmocc-$COSMOCC_RELEASE}
 if [ ! -x "$BOOT/bin/make" ]; then
-  # the CPU's archive: on Windows on ARM, Git Bash is an x64 program
-  case $(uname -m)-${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}} in
-    *-ARM64|aarch64-*|arm64-*) a=cosmocc-gcc-arm64.tar.xz ;;
+  # the CPU's archive: on Windows on ARM, Git Bash is an x64 program, and only the system's name
+  # tells (MINGW64_NT-10.0-26200-ARM64)
+  case $(uname -sm) in
+    *-ARM64*|*aarch64|*arm64) a=cosmocc-gcc-arm64.tar.xz ;;
     *) a=cosmocc-gcc-amd64.tar.xz ;;
   esac
   d=$HOME/cosmocc-dl

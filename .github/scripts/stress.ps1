@@ -15,17 +15,19 @@ $work = @(
   [pscustomobject]@{ Name = "x-alarm"; Exe = "$x\posix-signal_alarm_race_test.com"; Secs = 60 }
   [pscustomobject]@{ Name = "x-scandirat"; Exe = "$x\stdio-scandirat_test.com"; Secs = 60 }
   [pscustomobject]@{ Name = "x-pending"; Exe = "$x\posix-pending_signal_execve_test.com"; Secs = 15 }
+  [pscustomobject]@{ Name = "x-setitimer"; Exe = "$x\thread-setitimer_test.com"; Secs = 60 }
   [pscustomobject]@{ Name = "x-make"; Exe = "$root\o\ci\boot\bin\make.com"; Secs = 180 }
 )
 if (Test-Path $a) {
   $work += [pscustomobject]@{ Name = "a-pending"; Exe = "$a\posix-pending_signal_execve_test.com"; Secs = 15 }
+  $work += [pscustomobject]@{ Name = "a-setitimer"; Exe = "$a\thread-setitimer_test.com"; Secs = 60 }
 }
 $makeargs = @("-j4", "-n", "-k", "COSMOCC=o/none", "BOOTSTRAP=o/ci/boot/bin",
   "TOOLCHAIN=o/none/x86_64-linux-cosmo-", "CONFIG_TARGET_ARCH=", "FIXUPOBJ=o/ci/boot/bin/fixupobj",
   "MKDEPS=o/ci/boot/bin/mkdeps", "ELF2PE=o/ci/boot/bin/elf2pe", "TLSCC=", "EMULATE=", "m=x86_64")
 if ($Tree -eq "new") { $makeargs += "SHELL=o/ci/boot/bin/cocmd" }
 $makeargs += "o/x86_64/libc/intrin/sig.o"
-$rows = $work | ForEach-Object -ThrottleLimit 6 -Parallel {
+$rows = $work | ForEach-Object -ThrottleLimit 8 -Parallel {
   $t = $_.Name; $out = $using:out; $end = $using:end
   $w = Join-Path $out "w-$t"; New-Item -Force -ItemType Directory $w | Out-Null
   $saved = 0; $n = 0
